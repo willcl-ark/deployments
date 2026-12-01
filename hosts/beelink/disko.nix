@@ -37,7 +37,7 @@
           content = {
             type = "filesystem";
             format = "ext4";
-            mountpoint = "/mnt/bench-secondary";
+            mountpoint = "/mnt/data";
           };
         };
       };

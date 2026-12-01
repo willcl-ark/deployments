@@ -85,7 +85,7 @@ changing nixpkgs.
 
 Beelink is a dedicated Bitcoin Core benchmark machine. Its operator workspace
 is `/srv/bench` on the new OS SSD. The original disk holds read-only benchmark
-inputs under `/mnt/bench-secondary`. The workspace guide covers building with
+inputs under `/mnt/data`. The workspace guide covers building with
 bix, preparing inputs, collecting measurements and publishing results.
 See [the benchmark guide](hosts/beelink/workspace/AGENTS.md).
 

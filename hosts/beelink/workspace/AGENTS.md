@@ -6,7 +6,7 @@ label identifies one commit, build and set of runtime flags.
 
 ## Prepare the input once
 
-The secondary 1 TB disk at `/mnt/bench-secondary` holds the reference corpus.
+The secondary 1 TB disk at `/mnt/data` holds the reference corpus.
 The faster OS disk holds source, binaries, logs and each run's new chainstate.
 Before copying anything, verify both mounts with `lsblk -o NAME,MODEL,SERIAL,SIZE,MOUNTPOINTS`.
 Check free space against the source sizes. Copy only these inputs from one

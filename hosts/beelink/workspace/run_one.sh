@@ -8,8 +8,8 @@
 set -euo pipefail
 
 BASE=/srv/bench
-BLOCKS=/mnt/bench-secondary/bitcoin
-SEED_INDEX=/mnt/bench-secondary/seed-index
+BLOCKS=/mnt/data/bitcoin
+SEED_INDEX=/mnt/data/seed-index
 
 
 if [ $# -lt 4 ]; then
@@ -31,7 +31,7 @@ KEEP_DATA=${KEEP_DATA:-0}
 
 [[ "$BRANCH" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Invalid series label" >&2; exit 1; }
 [[ "$STORAGE" == ssd && "$DBCACHE" =~ ^[1-9][0-9]*$ && "$PAR" =~ ^[1-9][0-9]*$ && "$STOP" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid storage, dbcache, threads or height" >&2; exit 1; }
-mountpoint -q /mnt/bench-secondary || { echo "Missing benchmark input disk" >&2; exit 1; }
+mountpoint -q /mnt/data || { echo "Missing benchmark input disk" >&2; exit 1; }
 
 # Linux reports block I/O against the whole device on these plain NVMe partitions.
 disk_id() {
@@ -49,7 +49,7 @@ BLK_MAJMIN=$(disk_id "$BLOCKS")
 [ -d "$BLOCKS" ] || { echo "Missing blocksdir: $BLOCKS" >&2; exit 1; }
 
 [ -f "$SEED_INDEX/CURRENT" ] && [ -f "$BLOCKS/blocks/blk00000.dat" ] || { echo "Incomplete reference corpus" >&2; exit 1; }
-test -s /mnt/bench-secondary/corpus-id || { echo "Missing corpus-id" >&2; exit 1; }
+test -s /mnt/data/corpus-id || { echo "Missing corpus-id" >&2; exit 1; }
 mkdir -p "$BASE/runs"
 
 # Serialize runs with flock so no two benchmarks ever overlap.
@@ -118,7 +118,7 @@ BIN_SHA=$(sha256sum "$BIN" | awk '{print $1}')
     echo "$BIN_SHA  $BIN"
     echo "branch=$BRANCH profile=$PROFILE storage=$STORAGE dbcache=$DBCACHE mem_max=$MEM_MAX par=$PAR stop=$STOP"
     echo "kernel=$(uname -r)"
-    echo "corpus=$(cat /mnt/bench-secondary/corpus-id)"
+    echo "corpus=$(cat /mnt/data/corpus-id)"
     echo "devices (major:minor) chainstate=$CS_MAJMIN blocks=$BLK_MAJMIN"
     lsblk -d -o NAME,MAJ:MIN,MODEL,SIZE
     lscpu
