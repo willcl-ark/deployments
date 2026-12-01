@@ -131,6 +131,10 @@ BIN_SHA=$(sha256sum "$BIN" | awk '{print $1}')
 
 UNIT_NAME="bench-matrix-${TS}-${BRANCH//[^a-zA-Z0-9_-]/_}-${PROFILE}"
 SD_ARGS=(--user --scope -q --unit="$UNIT_NAME" -p IOAccounting=yes -p MemoryAccounting=yes)
+# A stopped queue worker must also stop its separate measurement scope.
+if [[ ${BENCH_QUEUE_JOB:-0} == 1 ]]; then
+    SD_ARGS+=(-p BindsTo=bench-queue.service -p After=bench-queue.service)
+fi
 if [ "$MEM_MAX" != "none" ]; then
     SD_ARGS+=(-p "MemoryMax=$MEM_MAX" -p MemorySwapMax=0)
 fi

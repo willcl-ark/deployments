@@ -6,6 +6,9 @@
   ...
 }:
 let
+  benchQueue = pkgs.writeShellScriptBin "bench-queue" ''
+    exec ${pkgs.python3}/bin/python3 ${./queue.py} "$@"
+  '';
   benchmarkPython = pkgs.python3.withPackages (ps: [
     ps.matplotlib
     ps.numpy
@@ -65,6 +68,7 @@ in
     rsync
     tmux
     benchmarkPython
+    benchQueue
     vim
   ];
 
@@ -79,6 +83,19 @@ in
   ++ map (name: "L+ /srv/bench/${name} - - - - ${./workspace}/${name}") (
     builtins.attrNames (builtins.readDir ./workspace)
   );
+
+  systemd.user.services.bench-queue = {
+    description = "Run queued Bitcoin Core benchmarks";
+    wantedBy = [ "default.target" ];
+    unitConfig.ConditionUser = "will";
+    serviceConfig = {
+      WorkingDirectory = "/srv/bench";
+      ExecStart = "${benchQueue}/bin/bench-queue work";
+      Environment = "PATH=/run/wrappers/bin:/run/current-system/sw/bin";
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+  };
 
   systemd.services.benchmark-page = {
     description = "Render the benchmark dashboard";

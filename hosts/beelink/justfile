@@ -1,7 +1,19 @@
-# Show the dashboard and tunnel service status.
+# Queue a Bitcoin Core commit on Beelink.
+queue label revision repo="https://github.com/bitcoin/bitcoin":
+    ssh -F "$HOME/.ssh/config" will@beelink {{ quote("bench-queue submit " + quote(label) + " " + quote(revision) + " --repo " + quote(repo)) }}
+
+# Show queued and recent jobs, plus the currently measured run.
 status:
-    ssh root@beelink 'systemctl --no-pager status nginx.service benchmark-page.service benchmark-status.service benchmark-tunnel.service'
+    ssh -F "$HOME/.ssh/config" will@beelink 'bench-queue status && curl -fsS http://127.0.0.1:8080/api/status.json && echo'
+
+# Follow the queue worker's journal, including build and runner output.
+logs:
+    ssh -t -F "$HOME/.ssh/config" will@beelink 'journalctl --user -fu bench-queue.service'
+
+# Show the dashboard and tunnel service status.
+services:
+    ssh -F "$HOME/.ssh/config" will@beelink 'systemctl --no-pager status nginx.service benchmark-page.service benchmark-status.service benchmark-tunnel.service'
 
 # Log into the benchmark workspace.
 ssh:
-    ssh -t will@beelink 'cd /srv/bench && exec "$SHELL" -l'
+    ssh -t -F "$HOME/.ssh/config" will@beelink 'cd /srv/bench && exec "$SHELL" -l'
