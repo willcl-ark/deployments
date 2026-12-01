@@ -32,8 +32,8 @@ on disk so the staged executable's runtime dependencies survive Nix GC.
 cd /srv/bench
 mkdir -p src bin builds profiles
 git clone https://github.com/bitcoin/bitcoin src/bitcoin  # first checkout only
-bix=github:bitcoin-dev-tools/bix/314cce3f66c2af51b968f7f6876ba2968d297270
-nix develop --profile "$PWD/profiles/bix-314cce3" "$bix#default"
+bix=github:bitcoin-dev-tools/bix/eef14aeccfca9af88ab2a60487e71ab5fdcb123e
+nix develop --profile "$PWD/profiles/bix-eef14ae" "$bix#default"
 ```
 
 Choose the revision explicitly. Use a clean worktree and these flags for
