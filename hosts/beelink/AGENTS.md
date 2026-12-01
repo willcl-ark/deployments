@@ -1,0 +1,97 @@
+# Operating the Beelink benchmark machine
+
+Start Codex here on the workstation. Run the commands below from this directory.
+Benchmark jobs run on Beelink as `will`. Use `just ssh` for an interactive
+shell in `/srv/bench`. Update this guide whenever the commands, profile,
+storage layout or publishing workflow change.
+
+## Submit and monitor
+
+Resolve the requested revision before submitting. Use `master` for the upstream
+baseline and a descriptive label for each candidate. The job appends the short
+commit hash to the label. To compare the current heads, submit each once.
+
+```sh
+just queue master "$(git ls-remote https://github.com/bitcoin/bitcoin refs/heads/master | cut -f1)"
+just queue pr201 "$(gh pr view 201 --repo bitcoin-dev-tools/benchcoin --json headRefOid --jq .headRefOid)" https://github.com/bitcoin-dev-tools/benchcoin
+just status
+just logs
+```
+
+The worker runs jobs in submission order. Queued jobs persist in
+`/srv/bench/queue.sqlite` across logouts and reboots. Submit while a previous
+job is building or measuring. If a reboot interrupts a running job, check its
+logs before resubmitting. Resubmission measures again using the verified staged
+binary. Compare the same corpus, toolchain and flags. Alternate baseline and
+candidate for repeats and report their count and spread. Keep profiling and other builds off
+the machine while timing a run.
+
+Follow a running node from the workstation with
+`ssh -t will@beelink 'tail -F /srv/bench/runs/RUN_ID/debug.log'` (replace
+`RUN_ID` with the directory name). Finished logs are compressed. Use
+`zcat runs/RUN_ID/debug.log.gz | tail` after `just ssh`. For failures inspect the journal,
+`runs/RUN_ID/result.tsv` and `memory.events`. Check `oom_kill` before
+attributing exit 137 to memory pressure.
+
+## What runs
+
+The worker builds the exact commit on Beelink using pinned Bix Clang with
+ccache, Ninja and `RelWithDebInfo`. The build enables IPC and embedded ASMap
+and disables bench, tests and ZMQ. Check `bin/<series>.build` and
+`bin/<series>.cmake` for provenance. Inspect cache reuse from the workstation.
+
+```sh
+ssh will@beelink 'cd /srv/bench && nix develop ./profiles/bix-clang-eef14ae --command ccache -s'
+```
+
+Each run rebuilds mainnet chainstate offline from genesis to height 950,000
+with profile `ssd-24000` (`-dbcache=24000 -par=16`, uncapped memory, no swap).
+The Ryzen AI 9 HX 470 has 32 GiB installed, of which 4 GiB is reserved for
+graphics. `run_one.sh` enables `-prevoutfetchthreads=16` and `-connectwindow=64`
+when the binary supports them. Give changed flags a distinct series label.
+Check the flush parser against the logs when testing a new coins DB backend.
+
+For a manual 50,000-block smoke check, use an idle worker and an existing
+staged binary. Set `series` to its filename after `just ssh`.
+
+```sh
+SMOKE=1 ./run_one.sh "$series" "bin/$series" ssd 24000 none 16 50000
+```
+
+Smoke checks stay out of the full results table. Manual experiments can use
+`EXTRA_ARGS="-coinsdb=hashed"` on revisions supporting that backend. Preserve each runner script
+until its process exits.
+
+## Corpus and results
+
+The Crucial 1 TB disk holds `/mnt/data/bitcoin/blocks` and `/mnt/data/seed-index`.
+Both trees belong to `will` because Core opens the last block and undo files for
+writing during shutdown. Preserve this reference corpus. When replacing it,
+use matching block, undo, XOR key and index files from one stopped archival
+node or consistent snapshot, verify the SHA-256 manifest and update
+`/mnt/data/corpus-id` with the source, height, tip and index version.
+
+The Samsung 990 PRO holds `/srv/bench`. Each `runs/<id>/data` gets a fresh
+seed index and chainstate. Successful runs discard the datadir unless
+`KEEP_DATA=1`. `env.txt` records the binary, flags, device mapping and corpus.
+Keep `results.tsv` append-only. Record exclusions in `runs/<id>/notes.md`.
+
+Compare `connect_s` (first to final UpdateTip) and `wall_s` (through shutdown).
+Use the 25k-block milestones and five-second cgroup samples to locate a
+difference. Compare anonymous memory with total memory including page cache,
+chainstate I/O with block reads, and inspect major faults, PSI stalls, flush
+count/time and final chainstate size before attributing a speedup.
+
+## Publish and analyse
+
+Beelink serves https://bitcoin-core-benchmarks.fish.foo/ through nginx and a
+systemd-managed Cloudflare Tunnel. Live progress comes from `/api/status.json`.
+Full runs regenerate the chart PNGs, summary and page in `/srv/bench-public`.
+Keep the single-column charts and collapsible notes. Put public findings in
+`/srv/bench/commentary.md` and per-chart interpretations in
+`/srv/bench/chart_notes.md` under `## filename.png` headings. After editing,
+regenerate between measurements.
+
+```sh
+ssh will@beelink '/run/current-system/sw/bin/python3 /srv/bench/publish.py'
+```
