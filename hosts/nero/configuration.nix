@@ -8,7 +8,7 @@
 let
   guixSubstitutesBuilder = config.services.bitcoinCoreGuixSubstitutes.builder;
   guixPublish2KnownHost = lib.removeSuffix "\n" (builtins.readFile ./guix-publish-2-known-host);
-  # Ralph talks directly to Forgejo, bypassing Caddy and Anubis.
+  # Ralph talks directly to Forgejo over loopback.
   forgejoLocalUrl = "http://${config.services.forgejoSite.http.address}:${toString config.services.forgejoSite.http.port}";
 in
 {
@@ -304,6 +304,7 @@ in
   services.forgejoSite = {
     enable = true;
     domain = "git.fish.foo";
+    anubis.enable = false;
 
     admin = {
       user = "willcl-ark";
@@ -319,6 +320,9 @@ in
       user = "will@256k1.dev";
     };
   };
+
+  # The shared Forgejo module still declares the instance when its proxy is disabled.
+  services.anubis.instances.forgejo.enable = false;
 
   services.forgejo.settings.migrations.ALLOWED_DOMAINS = lib.mkForce
     "github.com,*.github.com,git.fish.foo,github-production-user-asset-*.s3.amazonaws.com,cygwin.com,sourceware.org,gitlab.com,*.gitlab.com";
@@ -336,7 +340,6 @@ in
 
   services.forgejo.settings.repository.DISABLE_DOWNLOAD_SOURCE_ARCHIVES = true;
 
-  # Reject archive requests before Anubis can fetch them for Open Graph metadata.
   # Forgejo's archive setting does not cover the API download routes.
   services.caddy.virtualHosts."git.fish.foo".extraConfig = ''
     @sourceArchives path_regexp ^/([^/]+/[^/]+/archive|api/v1/repos/[^/]+/[^/]+/(archive|tarball|zipball|bundle))(/|$)
