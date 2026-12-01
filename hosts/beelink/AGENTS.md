@@ -18,6 +18,19 @@ just status
 just logs
 ```
 
+To queue the current commit of a Bitcoin Core checkout on the workstation, run
+`just queue-local my-feature /path/to/checkout`. Commit any edits you want to
+measure first. When asked to benchmark a local branch, locate its checkout with
+`git worktree list`, verify the branch, commit and working tree status, then run
+the recipe and report the job ID and SHA. If there are uncommitted edits, check
+which changes the user wants measured before submitting.
+
+The first push transfers the commit and its history to a private
+bare repository at `/srv/bench/local.git` on Beelink. Later pushes reuse those
+objects. Each queued commit has its own ref, so you can amend the branch or
+disconnect the workstation once submission finishes. Results and series labels
+appear on the usual public dashboard.
+
 The worker runs jobs in submission order. Queued jobs persist in
 `/srv/bench/queue.sqlite` across logouts and reboots. Submit while a previous
 job is building or measuring. If a reboot interrupts a running job, check its

@@ -59,8 +59,10 @@ def main():
         if not re.fullmatch(r"[a-fA-F0-9]{40}", args.revision):
             parser.error("Use a full 40-character Git commit ID.")
         url = urlsplit(args.repo)
-        if url.scheme != "https" or not url.hostname or url.username or url.password:
-            parser.error("Use an HTTPS repository URL without credentials.")
+        if args.repo != str(WORKSPACE / "local.git") and (
+            url.scheme != "https" or not url.hostname or url.username or url.password
+        ):
+            parser.error("Use an HTTPS repository URL without credentials or /srv/bench/local.git.")
 
     # Each queue transition is a single committed statement. A crashed job
     # has an unknown outcome and is left for the operator to resubmit.

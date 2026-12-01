@@ -2,6 +2,16 @@
 queue label revision repo="https://github.com/bitcoin/bitcoin":
     ssh -F "$HOME/.ssh/config" will@beelink {{ quote("bench-queue submit " + quote(label) + " " + quote(revision) + " --repo " + quote(repo)) }}
 
+# Queue the checked-out commit from a workstation repository.
+queue-local label checkout:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    checkout={{ quote(absolute_path(checkout)) }}
+    revision=$(git -C "$checkout" rev-parse --verify 'HEAD^{commit}')
+    ssh -F "$HOME/.ssh/config" will@beelink 'umask 077 && git init --quiet --bare /srv/bench/local.git'
+    git -C "$checkout" -c core.sshCommand='ssh -F "$HOME/.ssh/config"' push --no-follow-tags will@beelink:/srv/bench/local.git "$revision:refs/heads/bench/$revision"
+    just queue {{ quote(label) }} "$revision" /srv/bench/local.git
+
 # Show queued and recent jobs, plus the currently measured run.
 status:
     ssh -F "$HOME/.ssh/config" will@beelink 'bench-queue status && curl -fsS http://127.0.0.1:8080/api/status.json && echo'
