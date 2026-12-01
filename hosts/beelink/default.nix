@@ -1,101 +1,116 @@
-{ inputs, pkgs, ... }:
-let
-  # Keep job directories as Nix paths, matching the CI flake's store copies.
-  ciSource = /. + builtins.unsafeDiscardStringContext inputs.bitcoin-core-ci.outPath;
-  ciHome = "/var/lib/ci-runner";
-in
+{
+  config,
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
 {
   imports = [
     ./hardware-configuration.nix
-    ../../modules/ci-runner.nix
+    ./disko.nix
+    inputs.disko.nixosModules.disko
     inputs.sops-nix.nixosModules.sops
-    (ciSource + "/jobs/bitcoin-core-nightly/module.nix")
-    (ciSource + "/jobs/bitcoin-core-bench/module.nix")
-    (ciSource + "/jobs/bitcoin-core-guix/module.nix")
-    (ciSource + "/jobs/bitcoin-core-valgrind-fuzz/module.nix")
   ];
-
-  _module.args = {
-    system = "x86_64-linux";
-    ci = {
-      home = ciHome;
-      queueDir = "${ciHome}/queue";
-      workDir = "${ciHome}/work";
-      flake = inputs.bitcoin-core-ci.outPath;
-      bitcoinRepoUrl = "https://github.com/bitcoin/bitcoin";
-      ctestSite = "willcl-ark/beelink";
-      cdashBuildNamePrefix = "nixpkgs";
-      ccache = {
-        dir = "/var/cache/ci-runner/ccache";
-        maxSize = "75G";
-      };
-      jobs = {
-        nightly = ciSource + "/jobs/bitcoin-core-nightly";
-        bench = ciSource + "/jobs/bitcoin-core-bench";
-        guix = ciSource + "/jobs/bitcoin-core-guix";
-        valgrindFuzz = ciSource + "/jobs/bitcoin-core-valgrind-fuzz";
-      };
-    };
-  };
 
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
-  boot.kernelModules = [ "msr" ];
-
-  fileSystems."/tmp" = {
-    device = "tmpfs";
-    fsType = "tmpfs";
-    options = [
-      "mode=1777"
-      "size=32G"
-    ];
-  };
+  hardware.enableRedistributableFirmware = true;
+  powerManagement.cpuFreqGovernor = "performance";
 
   networking.hostName = "beelink";
-  networking.networkmanager = {
-    enable = true;
-    insertNameservers = [
-      "1.1.1.1"
-      "8.8.8.8"
+  networking.networkmanager.enable = true;
+  users.users.will = {
+    isNormalUser = true;
+    linger = true;
+    extraGroups = [
+      "wheel"
+      "networkmanager"
     ];
+    openssh.authorizedKeys.keyFiles = [ ../../public-keys/will.pub ];
   };
+  security.sudo.wheelNeedsPassword = false;
 
-  services.guix = {
+  nixpkgs.config.allowUnfreePredicate =
+    pkg:
+    builtins.elem (lib.getName pkg) [
+      "antigravity-cli"
+      "claude-code"
+    ];
+
+  environment.systemPackages = with pkgs; [
+    antigravity-cli
+    claude-code
+    codex
+    bubblewrap
+    perf
+    bpftrace
+    flamegraph
+    gdb
+    valgrind
+    strace
+    sysstat
+    iotop
+    fio
+    nvme-cli
+    smartmontools
+    lm_sensors
+    numactl
+    rsync
+    tmux
+    python3
+    vim
+  ];
+
+  # The runner reads io.stat and applies memory limits in a user scope.
+  systemd.services."user@".serviceConfig.Delegate = "cpu cpuset io memory pids";
+
+  systemd.tmpfiles.rules = [
+    "L+ /usr/bin/bwrap - - - - ${pkgs.bubblewrap}/bin/bwrap"
+    "d /srv/bench 0755 will users -"
+    "d /srv/bench-public 0755 will users -"
+    "f /srv/bench-public/index.html 0644 will users - <title>Beelink benchmarks</title><h1>Beelink benchmarks</h1><p>No completed runs yet.</p>"
+  ]
+  ++ map (name: "L+ /srv/bench/${name} - - - - ${./workspace}/${name}") (
+    builtins.attrNames (builtins.readDir ./workspace)
+  );
+
+  services.nginx = {
     enable = true;
-    package = pkgs.guix;
+    virtualHosts."benchmark" = {
+      listen = [
+        {
+          addr = "127.0.0.1";
+          port = 8080;
+        }
+      ];
+      root = "/srv/bench-public";
+      locations."/".extraConfig = "disable_symlinks on;";
+    };
   };
 
   sops = {
     defaultSopsFile = ../../secrets/beelink/secrets.yaml;
     age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
+    secrets."cloudflared/tunnel-token" = { };
   };
 
-  users.users.will = {
-    isNormalUser = true;
-    extraGroups = [
-      "networkmanager"
-      "wheel"
+  systemd.services.benchmark-tunnel = {
+    description = "Publish the Beelink benchmark dashboard";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [
+      "network-online.target"
+      "nginx.service"
     ];
-    openssh.authorizedKeys.keyFiles = [
-      ../../public-keys/will.pub
-    ];
+    serviceConfig = {
+      DynamicUser = true;
+      LoadCredential = "token:${config.sops.secrets."cloudflared/tunnel-token".path}";
+      ExecStart = "${pkgs.cloudflared}/bin/cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:20241 run --token-file %d/token";
+      Restart = "always";
+      RestartSec = 5;
+    };
   };
 
-  security.sudo.wheelNeedsPassword = false;
-
-  nix.settings = {
-    trusted-users = [
-      "root"
-      "will"
-      "ci-runner"
-    ];
-  };
-
-  hardware.enableRedistributableFirmware = true;
-
-  environment.systemPackages = with pkgs; [
-    vim
-  ];
-
-  system.stateVersion = "25.11";
+  system.stateVersion = "26.11";
 }

@@ -51,7 +51,6 @@
       url = "github:willcl-ark/nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    bitcoin-core-ci.url = "github:willcl-ark/bitcoin-core-ci/da376218193e56a123d0c57014986ca2f0887cdf";
   };
 
   outputs =
@@ -83,7 +82,7 @@
         beelink = {
           nixpkgs = inputs.nixpkgs;
           sops-nix = inputs.sops-nix;
-          bitcoin-core-ci = inputs.bitcoin-core-ci;
+          disko = inputs.nero-disko;
         };
         fish = {
           nixpkgs = inputs.nixpkgs;

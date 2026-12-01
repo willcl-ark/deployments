@@ -67,7 +67,6 @@ covered; coordinate those separately.
 - `packages/`: shared package definitions, currently Caddy with Cloudflare DNS.
 - `modules/common.nix`: shared defaults, overridable by host definitions.
 - `public-keys/will.pub`: admin SSH public key shared by all hosts.
-- `modules/ci-runner.nix`: CI queue runner service and its account/directories.
 - `modules/dnsseed.nix`: Nero's DNS seed and Caddy configuration.
 - `secrets/<host>/`: encrypted files and public signatures.
 - `.sops.yaml`: recipient rules scoped to those paths.
@@ -84,8 +83,11 @@ Editors, service packages, users, network configuration and SSH port exceptions
 remain in host files. Keep `system.stateVersion` at its existing value when
 changing nixpkgs.
 
-Beelink imports application code from the pinned `bitcoin-core-ci` input. Its
-runtime CI jobs use that repository's flake and toolchain pins.
+Beelink is a dedicated Bitcoin Core benchmark machine. Its operator workspace
+is `/srv/bench` on the new OS SSD. The original disk holds read-only benchmark
+inputs under `/mnt/bench-secondary`. The workspace guide covers building with
+bix, preparing inputs, collecting measurements and publishing results.
+See [the benchmark guide](hosts/beelink/workspace/AGENTS.md).
 
 Fish.foo is self-contained in this repository. Its rendezvous server, availability watchdog, Telegram command
 handler and application tests live in `hosts/fish-foo/app/`; the Nix modules
@@ -114,10 +116,9 @@ just nero logs signet
 just nero guix-queue
 just nero guix-submit COMMIT
 just beelink status
-just beelink bench-submit COMMIT
+just beelink ssh
 just guix-arm-builder status
 just fish-foo ssh
-just --dry-run beelink services restart
 ```
 
 These recipes manage the configured hosts over SSH. Nero's former `arm-status`
@@ -125,12 +126,8 @@ and `arm-poweroff` are now `just guix-arm-builder status` and
 `just guix-arm-builder poweroff`. Use `just switch guix-arm-builder` to update
 that host. Deployment recipes remain at the top level.
 
-Application helpers stay with their source: Nero's Python-backed `review-pr`
-remains in `/home/will/src/nero`, and benchmark dashboard previews remain in
-`/home/will/src/core/ci`. The old dashboard sync/update recipes target
-`/etc/nixos/jobs`; they do not update this deployment's pinned CI application.
-Change the application source and update `bitcoin-core-ci` instead. Pin updates
-use `nix flake update INPUT`, for example `nix flake update nero-will-nix`.
+Nero's Python-backed `review-pr` remains in `/home/will/src/nero`.
+Update pinned inputs with `nix flake update INPUT`.
 
 ## First installation
 
@@ -145,9 +142,22 @@ just deploy nero
 ```
 
 The per-host recipe uses just's built-in confirmation before installation.
-There is no `deploy-all` recipe. Beelink has no Disko layout, so its first
-installation is not yet implemented; `switch beelink` works with the existing
-installation.
+There is no `deploy-all` recipe. The Beelink benchmark draft deliberately
+has no install recipe until both drives have been identified. After fitting
+the new SSD, inspect `lsblk -d -o NAME,MODEL,SERIAL,SIZE` and
+`ls -l /dev/disk/by-id/` on Beelink. Fill in the two stable device IDs in
+[its Disko layout](hosts/beelink/disko.nix). The larger, newer SSD takes the
+EFI partition and root filesystem. The old 1 TB SSD is erased for the input
+corpus. Check that the intended corpus fits before transferring it.
+
+For a fresh identity, generate Beelink's new Ed25519 SSH host key off-host,
+add its age recipient to the Beelink rule in `.sops.yaml` and run
+`sops updatekeys secrets/beelink/secrets.yaml` with an authorized identity.
+Stage the new key pair as described below. This restores access to the
+encrypted tunnel token after the wipe. Keep the current Beelink tunnel route
+pointing at `http://127.0.0.1:8080`. Authenticate agent CLIs as `will`
+after installation. Check the two mounts, dashboard and tunnel, then run the
+workspace smoke test before starting a new baseline.
 
 Before installing, prepare `$HOME/.config/deployments/HOST/` as a directory
 tree matching the destination filesystem. nixos-anywhere copies it with
@@ -156,6 +166,7 @@ tree matching the destination filesystem. nixos-anywhere copies it with
 | Host | Path inside that directory |
 | --- | --- |
 | nero | `var/lib/sops-nix/key.txt` |
+| beelink | `etc/ssh/ssh_host_ed25519_key` and its `.pub` |
 | fish-foo | `root/.config/sops/age/keys.txt` |
 | kestrel | `etc/ssh/ssh_host_ed25519_key` |
 | guix-publish-2 | `var/lib/sops-nix/key.txt` |

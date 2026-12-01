@@ -1,106 +1,5 @@
 {
   "nodes": {
-    "bitcoin-core-bench": {
-      "inputs": {
-        "nixpkgs": [
-          "bitcoin-core-ci",
-          "nixpkgs-unstable"
-        ]
-      },
-      "locked": {
-        "path": "./jobs/bitcoin-core-bench",
-        "type": "path"
-      },
-      "original": {
-        "path": "./jobs/bitcoin-core-bench",
-        "type": "path"
-      },
-      "parent": [
-        "bitcoin-core-ci"
-      ]
-    },
-    "bitcoin-core-ci": {
-      "inputs": {
-        "bitcoin-core-bench": "bitcoin-core-bench",
-        "bitcoin-core-guix": "bitcoin-core-guix",
-        "bitcoin-core-nightly": "bitcoin-core-nightly",
-        "bitcoin-core-valgrind-fuzz": "bitcoin-core-valgrind-fuzz",
-        "nixpkgs": "nixpkgs",
-        "nixpkgs-unstable": "nixpkgs-unstable",
-        "sops-nix": "sops-nix"
-      },
-      "locked": {
-        "lastModified": 1789499909,
-        "narHash": "sha256-tV0sBL7Z1clD5BRNGJEU5ccmSLLKojg93YjAV5YzHUw=",
-        "owner": "willcl-ark",
-        "repo": "bitcoin-core-ci",
-        "rev": "da376218193e56a123d0c57014986ca2f0887cdf",
-        "type": "github"
-      },
-      "original": {
-        "owner": "willcl-ark",
-        "repo": "bitcoin-core-ci",
-        "rev": "da376218193e56a123d0c57014986ca2f0887cdf",
-        "type": "github"
-      }
-    },
-    "bitcoin-core-guix": {
-      "inputs": {
-        "nixpkgs": [
-          "bitcoin-core-ci",
-          "nixpkgs-unstable"
-        ]
-      },
-      "locked": {
-        "path": "./jobs/bitcoin-core-guix",
-        "type": "path"
-      },
-      "original": {
-        "path": "./jobs/bitcoin-core-guix",
-        "type": "path"
-      },
-      "parent": [
-        "bitcoin-core-ci"
-      ]
-    },
-    "bitcoin-core-nightly": {
-      "inputs": {
-        "nixpkgs": [
-          "bitcoin-core-ci",
-          "nixpkgs-unstable"
-        ]
-      },
-      "locked": {
-        "path": "./jobs/bitcoin-core-nightly",
-        "type": "path"
-      },
-      "original": {
-        "path": "./jobs/bitcoin-core-nightly",
-        "type": "path"
-      },
-      "parent": [
-        "bitcoin-core-ci"
-      ]
-    },
-    "bitcoin-core-valgrind-fuzz": {
-      "inputs": {
-        "nixpkgs": [
-          "bitcoin-core-ci",
-          "nixpkgs-unstable"
-        ]
-      },
-      "locked": {
-        "path": "./jobs/bitcoin-core-valgrind-fuzz",
-        "type": "path"
-      },
-      "original": {
-        "path": "./jobs/bitcoin-core-valgrind-fuzz",
-        "type": "path"
-      },
-      "parent": [
-        "bitcoin-core-ci"
-      ]
-    },
     "bix": {
       "inputs": {
         "nixpkgs": [
@@ -425,38 +324,6 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1778430510,
-        "narHash": "sha256-Ti+ZBvW6yrWWAg2szExVTwCd4qOJ3KlVr1tFHfyfi8Q=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "8fd9daa3db09ced9700431c5b7ad0e8ba199b575",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-25.11",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs-unstable": {
-      "locked": {
-        "lastModified": 1779786838,
-        "narHash": "sha256-0geHoGiR5f8qiXg+gO4rSF6Up6Var+kKqiOv9AO/uUc=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "f44f7788c891fbe5542177df78374f8cdab10e8f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_2": {
-      "locked": {
         "lastModified": 1793110635,
         "narHash": "sha256-dhoW6VgFWlaodSY5jrBn+CF2FLmaUvDVgM7+C7T2+NM=",
         "owner": "NixOS",
@@ -473,7 +340,6 @@
     },
     "root": {
       "inputs": {
-        "bitcoin-core-ci": "bitcoin-core-ci",
         "cdash-disko": "cdash-disko",
         "cdash-src": "cdash-src",
         "fish-disko": "fish-disko",
@@ -485,32 +351,11 @@
         "nero-forgejo-src": "nero-forgejo-src",
         "nero-niks3": "nero-niks3",
         "nero-will-nix": "nero-will-nix",
-        "nixpkgs": "nixpkgs_2",
-        "sops-nix": "sops-nix_2"
+        "nixpkgs": "nixpkgs",
+        "sops-nix": "sops-nix"
       }
     },
     "sops-nix": {
-      "inputs": {
-        "nixpkgs": [
-          "bitcoin-core-ci",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1777944972,
-        "narHash": "sha256-VfGRo1qTBKOe3s2gOv8LSoA6Fk19PvBlwQ1ECN0Evn8=",
-        "owner": "Mic92",
-        "repo": "sops-nix",
-        "rev": "c591bf665727040c6cc5cb409079acb22dcce33c",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Mic92",
-        "repo": "sops-nix",
-        "type": "github"
-      }
-    },
-    "sops-nix_2": {
       "inputs": {
         "nixpkgs": [
           "nixpkgs"

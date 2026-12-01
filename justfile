@@ -2,7 +2,7 @@ set positional-arguments
 
 # Nero operations.
 mod nero 'hosts/nero/justfile'
-# CI operations.
+# Benchmark host operations.
 mod beelink 'hosts/beelink/justfile'
 # ARM builder operations.
 mod guix-arm-builder 'hosts/guix-arm-builder/justfile'
