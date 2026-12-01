@@ -142,13 +142,10 @@ just deploy nero
 ```
 
 The per-host recipe uses just's built-in confirmation before installation.
-There is no `deploy-all` recipe. The Beelink benchmark draft deliberately
-has no install recipe until both drives have been identified. After fitting
-the new SSD, inspect `lsblk -d -o NAME,MODEL,SERIAL,SIZE` and
-`ls -l /dev/disk/by-id/` on Beelink. Fill in the two stable device IDs in
-[its Disko layout](hosts/beelink/disko.nix). The larger, newer SSD takes the
-EFI partition and root filesystem. The old 1 TB SSD is erased for the input
-corpus. Check that the intended corpus fits before transferring it.
+There is no `deploy-all` recipe. `just deploy beelink` erases both SSDs in
+[Beelink's Disko layout](hosts/beelink/disko.nix). The Samsung 990 PRO 2 TB
+holds EFI and root. The Crucial 1 TB holds the reference corpus. Check the
+models and serials with `lsblk -d -o NAME,MODEL,SERIAL,SIZE` before installation.
 
 For a fresh identity, generate Beelink's new Ed25519 SSH host key off-host,
 add its age recipient to the Beelink rule in `.sops.yaml` and run

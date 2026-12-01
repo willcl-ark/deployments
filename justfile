@@ -149,6 +149,12 @@ deploy host:
 deploy-nero:
     nix run --no-update-lock-file .#nixos-anywhere -- --flake .#nero --target-host root@nero --ssh-port 22 --extra-files "$HOME/.config/deployments/nero"
 
+# Fresh-install Beelink on the Samsung and erase the Crucial for block inputs.
+[confirm('Erase both Beelink SSDs and install NixOS on the Samsung 990 PRO?')]
+[private]
+deploy-beelink:
+    nix run --no-update-lock-file .#nixos-anywhere -- --flake .#beelink --target-host root@beelink --extra-files "$HOME/.config/deployments/beelink"
+
 # Fresh-install fish.foo.
 [confirm('Erase the disks on fish.foo and install NixOS?')]
 [private]
