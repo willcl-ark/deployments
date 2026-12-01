@@ -253,8 +253,11 @@ def make_profile_subplots(profiles):
     if len(profiles) <= 3:
         fig, axes = plt.subplots(1, len(profiles), figsize=(16.5, 5.6), sharex=True)
         return fig, list(np.atleast_1d(axes))
-    fig, axes = plt.subplots(2, 3, figsize=(16, 9), sharex=True)
-    return fig, list(axes.flat)
+    nrows = (len(profiles) + 2) // 3
+    fig, axes = plt.subplots(nrows, 3, figsize=(16, 4.5 * nrows), sharex=True)
+    for ax in axes.flat[len(profiles):]:
+        ax.remove()
+    return fig, list(axes.flat[:len(profiles)])
 
 
 def branch_colors(branches):
@@ -756,12 +759,13 @@ def plot_disk_footprint_and_flushes(base: Path, charts: Path, branches, latest, 
     if not present_profiles:
         return
 
-    fig, axes = plt.subplots(1, 3, figsize=(17.2, 6.0))
+    fig = plt.figure(figsize=(17.2, 5 * len(present_profiles) + 1))
+    grid = fig.add_gridspec(len(present_profiles), 3)
     legend_handles = {}
     narrow = len(branches) >= 5
 
     # Panel 1: On-Disk Chainstate Size (GiB): Final (solid) + Peak Mid-Run Overhead (hatched cap)
-    ax0 = axes[0]
+    ax0 = fig.add_subplot(grid[:, 0])
     x = np.arange(len(present_profiles))
     width = 0.84 / max(1, len(branches))
     for i, b in enumerate(branches):
@@ -819,70 +823,71 @@ def plot_disk_footprint_and_flushes(base: Path, charts: Path, branches, latest, 
     ax0.set_title("Chainstate Size: Final (solid) + Peak (hatched)")
     ax0.grid(axis="y", alpha=0.3)
 
-    # Detail the active profile both per flush and with a rolling mean.
-    for ax, prof, title, smooth_win in [
-        (axes[1], PROFILE_ORDER[0], "Per-Flush Duration vs Height", 1),
-        (axes[2], PROFILE_ORDER[0], "Per-Flush Duration (15-flush average)", 15),
-    ]:
-        has_data = False
-        for b in branches:
-            r, is_fail = get_entry(latest, failed, b, prof)
-            if not r:
-                continue
-            fl = load_flushes(base, r["run_id"])
-            if not fl:
-                continue
-            hs = [f[0] / 1000.0 for f in fl]
-            ds = [f[2] for f in fl]
-            if smooth_win <= 1 or len(ds) < smooth_win:
-                (line,) = ax.plot(
-                    hs,
-                    ds,
-                    label=b,
-                    color=colors[b],
-                    linewidth=1.7,
-                    alpha=0.92,
-                    marker="o",
-                    markersize=3.8,
-                    linestyle="--" if is_fail else "-",
-                    zorder=4,
-                )
-            else:
-                ax.scatter(
-                    hs,
-                    ds,
-                    color=colors[b],
-                    s=7,
-                    alpha=0.28,
-                    zorder=2,
-                )
-                # Centered rolling mean
-                half = smooth_win // 2
-                sm_h, sm_d = [], []
-                for idx in range(len(ds)):
-                    lo = max(0, idx - half)
-                    hi = min(len(ds), idx + half + 1)
-                    sm_h.append(hs[idx])
-                    sm_d.append(sum(ds[lo:hi]) / (hi - lo))
-                (line,) = ax.plot(
-                    sm_h,
-                    sm_d,
-                    label=b,
-                    color=colors[b],
-                    linewidth=2.0,
-                    alpha=0.95,
-                    linestyle="--" if is_fail else "-",
-                    zorder=5,
-                )
-            if b not in legend_handles:
-                legend_handles[b] = line
-            has_data = True
-        ax.set_title(title, fontsize=10)
-        ax.set_xlabel("Block height (k)")
-        ax.set_ylabel("Flush duration (seconds)")
-        ax.grid(True, alpha=0.3)
-        if not has_data:
-            ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
+    for i, prof in enumerate(present_profiles):
+        for col, smooth_win, title in [
+            (1, 1, "Per-Flush Duration vs Height"),
+            (2, 15, "Per-Flush Duration (15-flush average)"),
+        ]:
+            ax = fig.add_subplot(grid[i, col])
+            has_data = False
+            for b in branches:
+                r, is_fail = get_entry(latest, failed, b, prof)
+                if not r:
+                    continue
+                fl = load_flushes(base, r["run_id"])
+                if not fl:
+                    continue
+                hs = [f[0] / 1000.0 for f in fl]
+                ds = [f[2] for f in fl]
+                if smooth_win <= 1 or len(ds) < smooth_win:
+                    (line,) = ax.plot(
+                        hs,
+                        ds,
+                        label=b,
+                        color=colors[b],
+                        linewidth=1.7,
+                        alpha=0.92,
+                        marker="o",
+                        markersize=3.8,
+                        linestyle="--" if is_fail else "-",
+                        zorder=4,
+                    )
+                else:
+                    ax.scatter(
+                        hs,
+                        ds,
+                        color=colors[b],
+                        s=7,
+                        alpha=0.28,
+                        zorder=2,
+                    )
+                    # Centered rolling mean
+                    half = smooth_win // 2
+                    sm_h, sm_d = [], []
+                    for idx in range(len(ds)):
+                        lo = max(0, idx - half)
+                        hi = min(len(ds), idx + half + 1)
+                        sm_h.append(hs[idx])
+                        sm_d.append(sum(ds[lo:hi]) / (hi - lo))
+                    (line,) = ax.plot(
+                        sm_h,
+                        sm_d,
+                        label=b,
+                        color=colors[b],
+                        linewidth=2.0,
+                        alpha=0.95,
+                        linestyle="--" if is_fail else "-",
+                        zorder=5,
+                    )
+                if b not in legend_handles:
+                    legend_handles[b] = line
+                has_data = True
+            ax.set_title(f"{title} ({prof})", fontsize=10)
+            ax.set_xlabel("Block height (k)")
+            ax.set_ylabel("Flush duration (seconds)")
+            ax.grid(True, alpha=0.3)
+            if not has_data:
+                ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
 
     fig.suptitle("On-Disk Chainstate Peak Footprint & Per-Flush Duration Scaling", fontsize=13, fontweight="bold", y=0.98)
     ordered_labels = [b for b in branches if b in legend_handles]
@@ -1104,12 +1109,30 @@ def plot_iops_and_pressure(base: Path, charts: Path, branches, latest, failed, c
 
 
 def plot_stall_curves_and_cache_density(base: Path, charts: Path, branches, latest, failed, colors):
-    fig, axes = plt.subplots(1, 2, figsize=(15, 6.0))
+    fig, axes = plt.subplots(len(PROFILE_ORDER), 2, figsize=(15, 5 * len(PROFILE_ORDER) + 1), squeeze=False)
     legend_handles = {}
+    for prof, (ax, ax2) in zip(PROFILE_ORDER, axes):
+        plot_stall_and_density_profile(base, prof, ax, ax2, branches, latest, failed, colors, legend_handles)
 
+    fig.suptitle("Live I/O Stall Pressure Over Chain Height & In-Memory UTXO Density", fontsize=13, fontweight="bold", y=0.98)
+    if legend_handles:
+        ordered_labels = [b for b in branches if b in legend_handles]
+        fig.legend(
+            [legend_handles[b] for b in ordered_labels],
+            ordered_labels,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.935),
+            ncol=min(len(ordered_labels), 8),
+            fontsize=8.5,
+            frameon=True,
+        )
+    fig.tight_layout(rect=[0, 0, 1, 0.87])
+    fig.savefig(charts / "09_stall_curves_and_cache_density.png", dpi=160)
+    plt.close(fig)
+
+
+def plot_stall_and_density_profile(base, prof, ax, ax2, branches, latest, failed, colors, legend_handles):
     bin_w = 50000
-    ax = axes[0]
-    prof = PROFILE_ORDER[0]
     title = f"I/O Stall Pressure vs Height ({prof}, 50k-block bins)"
     has_data = False
     for b in branches:
@@ -1153,7 +1176,6 @@ def plot_stall_curves_and_cache_density(base: Path, charts: Path, branches, late
         ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
 
     # In-memory UTXO density near the end of the run.
-    ax2 = axes[1]
     dens_branches, rep_b, ovh_b = [], [], []
     for b in branches:
         r, _ = get_entry(latest, failed, b, prof)
@@ -1208,22 +1230,6 @@ def plot_stall_curves_and_cache_density(base: Path, charts: Path, branches, late
         ax2.grid(axis="y", alpha=0.3)
     else:
         ax2.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax2.transAxes, color="gray")
-
-    fig.suptitle("Live I/O Stall Pressure Over Chain Height & In-Memory UTXO Density", fontsize=13, fontweight="bold", y=0.98)
-    if legend_handles:
-        ordered_labels = [b for b in branches if b in legend_handles]
-        fig.legend(
-            [legend_handles[b] for b in ordered_labels],
-            ordered_labels,
-            loc="upper center",
-            bbox_to_anchor=(0.5, 0.935),
-            ncol=min(len(ordered_labels), 8),
-            fontsize=8.5,
-            frameon=True,
-        )
-    fig.tight_layout(rect=[0, 0, 1, 0.87])
-    fig.savefig(charts / "09_stall_curves_and_cache_density.png", dpi=160)
-    plt.close(fig)
 
 
 def build_auto_analysis(base: Path, branches, latest, failed):
@@ -1510,7 +1516,6 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
             conn_m = conn_s / 60.0
             if is_fail:
                 badge = f"<span class='badge fail'>OOM (rc={html.escape(str(r['rc']))})</span>" if int(r["oom_kills"]) > 0 else f"<span class='badge fail'>FAIL (rc={html.escape(str(r['rc']))})</span>"
-                row_cls = " class='row-fail'"
                 hs, ts = load_milestones(base, r["run_id"])
                 ms = dict(zip(hs, ts))
                 t300 = f"{ms[300000]:.1f}" if 300000 in ms else "-"
@@ -1519,30 +1524,32 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
                 t900 = f"{ms[900000]:.1f}" if 900000 in ms else "-"
             else:
                 badge = "<span class='badge ok'>OK</span>"
-                row_cls = ""
                 t300, t500, t700, t900 = r["t300k"], r["t500k"], r["t700k"], r["t900k"]
             samples_for_peak = load_samples(base, r["run_id"])
             end_cs = int(float(r["chainstate_MiB"]))
             peak_cs = max((int(s["cs_mb"]) for s in samples_for_peak), default=end_cs)
             peak_cs = max(peak_cs, end_cs)
-            cs_cell = f"{end_cs} / {peak_cs}" if peak_cs >= end_cs + 512 else f"{end_cs}"
+            metrics = [
+                ("Version", r["version"]),
+                ("RAM cap", r["mem_max"]),
+                ("Connect time (s)", r["connect_s"]),
+                ("Time to 300k / 500k / 700k / 900k (s)", " / ".join((t300, t500, t700, t900))),
+                ("Peak anonymous / cgroup memory (GiB)", f"{r['max_anon_GiB']} / {r['max_cg_GiB']}"),
+                ("Chainstate reads / writes (GB)", f"{r['cs_read_GB']} / {r['cs_write_GB']}"),
+                ("Flush count / time (s)", f"{r['flushes']} / {r['flush_s']}"),
+                ("Chainstate end / peak (MiB)", f"{end_cs} / {peak_cs}"),
+            ]
+            metric_items = "".join(
+                f"<div><dt>{name}</dt><dd>{html.escape(value)}</dd></div>"
+                for name, value in metrics
+            )
+            connect_time = f"{conn_m:.2f}m" if r["connect_s"] != "-" else "—"
             result_rows_html.append(
-                f"<tr{row_cls}>"
-                f"<td><code>{html.escape(p)}</code></td>"
-                f"<td><strong>{html.escape(b)}</strong> {badge}</td>"
-                f"<td><code>{html.escape(r['version'])}</code></td>"
-                f"<td>{html.escape(r['mem_max'])}</td>"
-                f"<td class='num'>{wall_m:.2f}m</td>"
-                f"<td class='num'><strong>{conn_m:.2f}m</strong> <span class='muted'>({conn_s:.1f}s)</span></td>"
-                f"<td class='num'>{html.escape(t300)}</td>"
-                f"<td class='num'>{html.escape(t500)}</td>"
-                f"<td class='num'>{html.escape(t700)}</td>"
-                f"<td class='num'>{html.escape(t900)}</td>"
-                f"<td class='num'>{html.escape(r['max_anon_GiB'])} / {html.escape(r['max_cg_GiB'])}</td>"
-                f"<td class='num'>{html.escape(r['cs_read_GB'])} / {html.escape(r['cs_write_GB'])}</td>"
-                f"<td class='num'>{html.escape(r['flushes'])} <span class='muted'>({html.escape(r['flush_s'])}s)</span></td>"
-                f"<td class='num'>{cs_cell}</td>"
-                "</tr>"
+                f"<details class='run{' row-fail' if is_fail else ''}'><summary><span class='run-summary'>"
+                f"<span><strong>{html.escape(b)}</strong> {badge}</span>"
+                f"<code>{html.escape(p)}</code>"
+                f"<span>Wall {wall_m:.2f}m</span><span>Connect {connect_time}</span>"
+                f"</span></summary><dl>{metric_items}</dl></details>"
             )
 
     speedup_section = ""
@@ -1671,10 +1678,6 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
                 """
             )
 
-    total_cells = len(PROFILE_ORDER) * len(branches)
-    done_cells = sum(1 for p in PROFILE_ORDER for b in branches if (b, p) in latest)
-    fail_cells = sum(1 for p in PROFILE_ORDER for b in branches if (b, p) in failed)
-
     doc = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1764,7 +1767,29 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
     }}
     .badge.ok {{ background: rgba(63, 185, 80, 0.16); color: var(--pos); }}
     .badge.fail {{ background: rgba(248, 81, 73, 0.18); color: var(--neg); }}
-    tr.row-fail {{ background: var(--warn-bg); }}
+    .run {{ border-top: 1px solid var(--border); padding: 8px 0; }}
+    .run.row-fail {{ background: var(--warn-bg); }}
+    .run summary {{ cursor: pointer; }}
+    .run-summary {{
+      display: inline-grid;
+      width: calc(100% - 1.5em);
+      grid-template-columns: minmax(0, 1fr) 9em 8em 9em;
+      gap: 2px 12px;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+      font-variant-numeric: tabular-nums;
+    }}
+    .run dl {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr));
+      gap: 12px;
+      margin: 12px 0 4px 1.5em;
+    }}
+    .run dt {{ font-size: 0.85em; color: var(--muted); }}
+    .run dd {{ margin: 0; overflow-wrap: anywhere; }}
+    @media (max-width: 700px) {{
+      .run-summary {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+    }}
     #live-banner {{
       margin-bottom: 16px;
       padding: 11px 16px;
@@ -1934,9 +1959,9 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
         <h1>Beelink Bitcoin Core Hardware Matrix: <code>-reindex-chainstate</code> (0 &rarr; 950,000)</h1>
       </div>
       <div class="meta">
-        <span class="pill">Database cache: <strong>{int(profile["dbcache"]):,} MiB</strong></span>
-        <span class="pill">Completed: <strong>{done_cells} / {total_cells}</strong></span>
-        {f"<span class='pill warn'>Failed/OOM: <strong>{fail_cells}</strong></span>" if fail_cells else ""}
+        <span class="pill">Profiles: <strong>{len(PROFILE_ORDER)}</strong></span>
+        <span class="pill">Completed: <strong>{len(latest)}</strong></span>
+        {f"<span class='pill warn'>Failed/OOM: <strong>{len(failed)}</strong></span>" if failed else ""}
         <span>Updated: {html.escape(now_utc)}</span>
         <a href="#analysis">Analysis</a>
         {results_link}
@@ -1951,31 +1976,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
 
     <section class="card">
       <h2>Runs (Latest per Branch &times; Profile)</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Profile</th>
-              <th>Branch</th>
-              <th>Version</th>
-              <th>RAM Cap</th>
-              <th class="num">Wall</th>
-              <th class="num">Connect (to 950k)</th>
-              <th class="num">t300k</th>
-              <th class="num">t500k</th>
-              <th class="num">t700k</th>
-              <th class="num">t900k</th>
-              <th class="num">Anon / CG (GiB)</th>
-              <th class="num">CS R / W (GB)</th>
-              <th class="num">Flushes</th>
-              <th class="num">CS End / Peak (MiB)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {"".join(result_rows_html) or '<tr><td colspan="14" class="muted">Waiting for the first full run.</td></tr>'}
-          </tbody>
-        </table>
-      </div>
+      {"".join(result_rows_html) or '<p class="muted">Waiting for the first full run.</p>'}
     </section>
 
     <section class="charts-stack">
@@ -1986,7 +1987,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
 
     <footer>
       Beelink · AMD Ryzen AI 9 HX 470 · 32 GiB installed · blocks on Crucial 1 TB · chainstate on Samsung 990 PRO 2 TB.
-      Full-run options: <code>-dbcache={int(profile["dbcache"])} -par={int(profile["par"])} -stopatheight={int(profile["stop_height"])}</code>.
+      Default run options: <code>-dbcache={int(profile["dbcache"])} -par={int(profile["par"])} -stopatheight={int(profile["stop_height"])}</code>.
     </footer>
   </div>
   <script>
@@ -2043,10 +2044,13 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
 def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
     with (base / "profiles.tsv").open(newline="") as f:
         profile = next(csv.DictReader(f, delimiter="\t"))
-    PROFILE_ORDER[:] = [profile["profile"]]
-    PROFILE_TITLES[profile["profile"]] = f'SSD | dbcache={int(profile["dbcache"])} | RAM uncapped'
     branches, latest = latest_by_branch_profile(load_results(base))
     failed = load_failed_runs(base, branches, latest, int(profile["stop_height"]))
+    profiles = {r["profile"]: r for r in (*latest.values(), *failed.values())}
+    PROFILE_ORDER[:] = sorted(profiles, key=lambda name: -int(profiles[name]["dbcache"]))
+    PROFILE_TITLES.clear()
+    for name, row in profiles.items():
+        PROFILE_TITLES[name] = f'{row["storage"].upper()} | dbcache={row["dbcache"]} MiB'
     master = baseline(branches)
     if master:
         branches.remove(master)

@@ -100,6 +100,8 @@ count/time and final chainstate size before attributing a speedup.
 Beelink serves https://bitcoin-core-benchmarks.fish.foo/ through nginx and a
 systemd-managed Cloudflare Tunnel. Live progress comes from `/api/status.json`.
 Full runs regenerate the chart PNGs, summary and page in `/srv/bench-public`.
+The report discovers cache profiles from recorded runs, including one-off
+settings such as `ssd-4000`. Expand a run for milestones and resource usage.
 Keep the single-column charts and collapsible notes. Put public findings in
 `/srv/bench/commentary.md` and per-chart interpretations in
 `/srv/bench/chart_notes.md` under `## filename.png` headings. After editing,
