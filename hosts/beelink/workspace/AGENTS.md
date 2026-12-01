@@ -86,9 +86,11 @@ time for block validation and wall time for the whole process. Check I/O,
 memory pressure, flushes and milestone times before attributing a speedup.
 Report repeat count and spread. Keep instrumented runs in a separate series.
 
-The runner publishes a fresh summary after a recorded run. Write findings
-intended for the public page in `/srv/bench/commentary.md` and run
-`python3 /srv/bench/publish.py`. The publisher replaces the public index
-atomically. Inspect it with `curl -fsS http://127.0.0.1:8080/`. nginx and the
-Cloudflare Tunnel start under systemd. An agent session can end while the
-site continues serving the last published measurements.
+The dashboard on Beelink tracks live progress from the current run and renders
+comparison charts after each full trial. It reads only this host's results.
+Write public analysis in `/srv/bench/commentary.md` and optional per-chart notes
+in `chart_notes.md` using a `## filename.png` heading. To regenerate the charts,
+summary and page, run `/run/current-system/sw/bin/python3 /srv/bench/publish.py`.
+Inspect the report at `http://127.0.0.1:8080/` and live progress at
+`/api/status.json`. nginx, the status service and the Cloudflare Tunnel run
+under systemd. The public site is https://bitcoin-core-benchmarks.fish.foo/.

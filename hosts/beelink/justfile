@@ -1,6 +1,6 @@
 # Show the dashboard and tunnel service status.
 status:
-    ssh root@beelink 'systemctl --no-pager status nginx.service benchmark-tunnel.service'
+    ssh root@beelink 'systemctl --no-pager status nginx.service benchmark-page.service benchmark-status.service benchmark-tunnel.service'
 
 # Log into the benchmark workspace.
 ssh:

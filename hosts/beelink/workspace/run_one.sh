@@ -377,8 +377,8 @@ else
     fi
 fi
 
-if [ "$SKIP_PLOT" != "1" ] && [ -f "$BASE/results.tsv" ]; then
-    python3 "$BASE/publish.py"
+if [ "$SKIP_PLOT" != "1" ] && [ "$STOP" = "950000" ] && [ "$SMOKE" != "1" ]; then
+    /run/current-system/sw/bin/python3 "$BASE/publish.py"
 fi
 [ "$END_HEIGHT" -ge "$STOP" ] || exit 1
 exit "$RC"

@@ -5,6 +5,12 @@
   pkgs,
   ...
 }:
+let
+  benchmarkPython = pkgs.python3.withPackages (ps: [
+    ps.matplotlib
+    ps.numpy
+  ]);
+in
 {
   imports = [
     ./hardware-configuration.nix
@@ -58,7 +64,7 @@
     numactl
     rsync
     tmux
-    python3
+    benchmarkPython
     vim
   ];
 
@@ -82,8 +88,21 @@
     serviceConfig = {
       Type = "oneshot";
       User = "will";
-      ExecStart = "${pkgs.python3}/bin/python3 ${./workspace}/publish.py";
+      ExecStart = "${benchmarkPython}/bin/python3 ${./workspace}/publish.py";
       RemainAfterExit = true;
+    };
+  };
+
+  systemd.services.benchmark-status = {
+    description = "Read live Bitcoin Core benchmark progress";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      User = "will";
+      ExecStart = "${pkgs.python3}/bin/python3 ${./workspace}/status.py";
+      Restart = "on-failure";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
     };
   };
 
@@ -97,7 +116,13 @@
         }
       ];
       root = "/srv/bench-public";
-      locations."/".extraConfig = "disable_symlinks on;";
+      extraConfig = ''
+        disable_symlinks on;
+        add_header Cache-Control "no-cache";
+      '';
+      locations."= /api/status.json".proxyPass = "http://127.0.0.1:8081";
+      locations."= /results.tsv".alias = "/srv/bench/results.tsv";
+      locations."= /commentary.md".alias = "/srv/bench/commentary.md";
     };
   };
 
