@@ -69,11 +69,23 @@
     "L+ /usr/bin/bwrap - - - - ${pkgs.bubblewrap}/bin/bwrap"
     "d /srv/bench 0755 will users -"
     "d /srv/bench-public 0755 will users -"
-    "f /srv/bench-public/index.html 0644 will users - <title>Beelink benchmarks</title><h1>Beelink benchmarks</h1><p>No completed runs yet.</p>"
   ]
   ++ map (name: "L+ /srv/bench/${name} - - - - ${./workspace}/${name}") (
     builtins.attrNames (builtins.readDir ./workspace)
   );
+
+  systemd.services.benchmark-page = {
+    description = "Render the benchmark dashboard";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "systemd-tmpfiles-setup.service" ];
+    before = [ "nginx.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "will";
+      ExecStart = "${pkgs.python3}/bin/python3 ${./workspace}/publish.py";
+      RemainAfterExit = true;
+    };
+  };
 
   services.nginx = {
     enable = true;

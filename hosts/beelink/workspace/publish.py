@@ -9,6 +9,12 @@ SITE = Path("/srv/bench-public")
 
 
 def publish(work=WORK, site=SITE):
+    with (work / "profiles.tsv").open(newline="") as source:
+        profile = next(csv.DictReader(source, delimiter="\t"))
+    dbcache = int(profile["dbcache"])
+    threads = int(profile["par"])
+    height = int(profile["stop_height"])
+
     results = work / "results.tsv"
     rows = []
     if results.exists():
@@ -45,9 +51,14 @@ body{font:1rem system-ui;margin:2rem;color:#18232c;background:#fafafa}
 section{overflow-x:auto}table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 td,th{padding:.55rem .8rem;text-align:right;border-bottom:1px solid #ddd}
 td:first-child,th:first-child{text-align:left}pre{white-space:pre-wrap;font:inherit}
-</style><main><h1>Beelink Bitcoin Core benchmarks</h1><section>"""
+</style><header><h1>Beelink Bitcoin Core benchmarks</h1>"""
+    page += f"<p>Current profile: {dbcache:,} MiB database cache</p></header><main><section>"
+    footer = (
+        f"<footer>Full-run options: <code>-dbcache={dbcache} -par={threads} "
+        f"-stopatheight={height}</code></footer>"
+    )
     with NamedTemporaryFile("w", dir=site, delete=False) as out:
-        out.write(page + body + "</section></main></html>\n")
+        out.write(page + body + "</section></main>" + footer + "</html>\n")
         temp = Path(out.name)
     temp.chmod(0o644)
     temp.replace(site / "index.html")

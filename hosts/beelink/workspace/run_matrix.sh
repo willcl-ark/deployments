@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the active hardware matrix profiles (from profiles.tsv: ssd-8000, ssd-4000) for one or more branches.
+# Run the active hardware matrix profiles (from profiles.tsv) for one or more branches.
 #
 # Usage:
 #   run_matrix.sh <branch1>=<bin1> [<branch2>=<bin2> ...]
@@ -12,7 +12,7 @@
 #   run_matrix.sh utxo-v5=/srv/bench/bin/bitcoind-utxo-v5-abcdef0
 #
 # Environment overrides:
-#   PROFILES="ssd-8000 ssd-4000"   Restrict to a subset of profiles from profiles.tsv
+#   PROFILES="ssd-24000"   Restrict to a subset of profiles from profiles.tsv
 #   FORCE=1                         Re-run even if (branch, profile) already has a successful row in results.tsv
 #   STOP=950000                     Override stop height (non-950000 runs are treated as smoke tests)
 set -euo pipefail

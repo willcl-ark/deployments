@@ -63,14 +63,13 @@ and agent inference during timed runs.
 
 ```bash
 cd /srv/bench
-SMOKE=1 ./run_one.sh "$label" "bin/$label" ssd 4000 8G 16 50000
+SMOKE=1 ./run_one.sh "$label" "bin/$label" ssd 24000 none 16 50000
 ./run_matrix.sh "$label=bin/$label"
 ```
 
-The initial profiles use 16 script-check threads, 4,000 MiB dbcache under an
-8 GiB cgroup limit, and 8,000 MiB dbcache uncapped. Start with these on this
-host and record any profile changes as a new series. `PROFILES=ssd-4000`
-selects just the capped profile. `EXTRA_ARGS="-coinsdb=hashed"` adds a backend
+Run all revisions with the `ssd-24000` profile: a 24,000 MiB database cache,
+16 script-check threads and no cgroup memory limit. Use the same settings for
+smoke tests. `EXTRA_ARGS="-coinsdb=hashed"` adds a backend
 flag if the revision supports it. Give that experiment its own series label.
 
 A lock serializes timed runs. The matrix skips completed label/profile pairs.
