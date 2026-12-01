@@ -1,0 +1,3 @@
+profile	storage	dbcache	mem_max	par	stop_height
+ssd-8000	ssd	8000	none	16	950000
+ssd-4000	ssd	4000	8G	16	950000
