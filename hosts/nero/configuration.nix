@@ -415,6 +415,15 @@ in
     redir /stats /stats/
     handle_path /stats/* {
       root * ${config.services.ralph.reportDir}/stats
+      @reviewPRQuery {
+        path_regexp review_index ^/(?:repos/[a-z][a-z0-9_-]*/)?reviews/$
+        vars_regexp review_pr {query.pr} ^[1-9][0-9]{0,18}$
+      }
+      rewrite @reviewPRQuery {re.review_index.0}pr-{re.review_pr.0}.html
+
+      @reviewPRPath path_regexp ^(/(?:repos/[a-z][a-z0-9_-]*/)?reviews/)pr=([1-9][0-9]{0,18})$
+      rewrite @reviewPRPath {re.reviewPRPath.1}pr-{re.reviewPRPath.2}.html
+
       encode zstd gzip
       header {
         Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'"
