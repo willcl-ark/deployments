@@ -826,8 +826,8 @@ def plot_flushes_and_io_summary(charts: Path, branches, latest, failed, colors):
 
     specs = [
         (axes[0], "cs_read_GB", "Chainstate Device Reads (GB, log)", True),
-        (axes[1], "cs_write_GB", "Chainstate Device Writes (GB)", False),
-        (axes[2], "flush_s", "Total Coins Flush Time (minutes)", False),
+        (axes[1], "cs_write_GB", "Chainstate Device Writes (GB; multiple of final chainstate size)", False),
+        (axes[2], "flush_s", "Wall Time Spent Flushing Coins (%)", False),
     ]
 
     for ax, key, title, is_log in specs:
@@ -844,9 +844,14 @@ def plot_flushes_and_io_summary(charts: Path, branches, latest, failed, colors):
                     continue
                 if key == "flush_s":
                     sec = float(r["flush_s"])
-                    vals.append(sec / 60.0)
+                    vals.append(sec / float(r["wall_s"]) * 100.0)
                     raw_secs.append(sec)
                     counts.append(int(float(r["flushes"])))
+                elif key == "cs_write_GB":
+                    v = float(r[key])
+                    vals.append(v)
+                    raw_secs.append(v / (float(r["chainstate_MiB"]) * 1048576 / 1e9))
+                    counts.append(0)
                 else:
                     v = float(r[key])
                     vals.append(v if (not is_log or v >= 0.3) else 0.0)
@@ -866,7 +871,10 @@ def plot_flushes_and_io_summary(charts: Path, branches, latest, failed, colors):
                     bar.set_edgecolor("#111111")
                 if v > 0:
                     if key == "flush_s":
-                        lbl = f"{raw_s:.0f}s ({cnt}x)" if raw_s < 60.0 else f"{v:.1f}m ({cnt}x)"
+                        duration = f"{raw_s:.0f}s" if raw_s < 60.0 else f"{raw_s / 60.0:.1f}m"
+                        lbl = f"{v:.0f}%\n{duration}, {cnt} flush{'es' if cnt != 1 else ''}"
+                    elif key == "cs_write_GB":
+                        lbl = f"{v:.0f} GB\n{raw_s:.0f}x"
                     else:
                         lbl = f"{v:.0f}" if v >= 100 else f"{v:.1f}"
                     ax.annotate(
@@ -884,13 +892,13 @@ def plot_flushes_and_io_summary(charts: Path, branches, latest, failed, colors):
             ax.set_ylim(0.2, max(10.0, max_v * 6.0))
             ax.grid(axis="y", which="both", alpha=0.25)
         else:
-            ax.margins(y=0.34 if (key == "flush_s" and narrow) else (0.22 if narrow else 0.12))
+            ax.margins(y=0.34 if narrow else 0.2)
             ax.grid(axis="y", alpha=0.3)
         ax.set_xticks(x)
         ax.set_xticklabels(present_profiles, rotation=20, ha="right")
         ax.set_title(title)
 
-    fig.suptitle(with_failure_note("Storage I/O Volume & Total Flush Time", failed, "hatched"), fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle(with_failure_note("Chainstate I/O Volume & Time Spent Flushing", failed, "hatched"), fontsize=13, fontweight="bold", y=0.98)
     ordered_labels = [b for b in branches if b in legend_handles]
     fig.legend(
         [legend_handles[b] for b in ordered_labels],
@@ -1688,7 +1696,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         ("03_block_rate_by_height.png", "Inputs per Second (25k-Block Windows)"),
         ("04_memory_usage.png", "Memory and Page Cache vs Height"),
         ("05_disk_io_cumulative.png", "Cumulative Chainstate Device Reads"),
-        ("06_io_and_flushes_summary.png", "Storage I/O Volume & Total Flush Time"),
+        ("06_io_and_flushes_summary.png", "Chainstate I/O Volume & Time Spent Flushing"),
         ("07_disk_footprint_and_flushes.png", "Peak vs Final Chainstate Size & Per-Flush Scaling"),
         ("08_iops_and_pressure.png", "Read I/O Efficiency, Stall Pressure (PSI), & Page-Cache Refaults"),
         ("09_stall_curves_and_cache_density.png", "Live I/O Stall Pressure & In-Memory UTXO Density"),
