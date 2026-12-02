@@ -103,7 +103,8 @@ Full runs regenerate the chart PNGs, summary and page in `/srv/bench-public`.
 The report discovers cache profiles from recorded runs, including one-off
 settings such as `ssd-4000`. The comparison table groups cache profiles by the
 binary SHA-256 recorded in `env.txt`. See `results.tsv` for milestones and
-resource usage.
+resource usage. The charts use one colour per commit across cache profiles
+and show the latest successful run for each commit and profile.
 Keep the single-column charts and collapsible notes. Put public findings in
 `/srv/bench/commentary.md` and per-chart interpretations in
 `/srv/bench/chart_notes.md` under `## filename.png` headings. After editing,

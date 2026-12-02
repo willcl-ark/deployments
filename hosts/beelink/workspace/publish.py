@@ -46,33 +46,48 @@ def load_results(base: Path):
     return rows
 
 
-def latest_by_branch_profile(rows):
-    """Keep the most recent successful run per (branch, profile), while preserving order."""
-    latest = {}
+def chart_series(rows):
+    """Choose one legend label per clean Git revision reported by bitcoind."""
+    labels = {}
+    series = {}
+    for row in sorted(rows, key=lambda row: not is_master(row["branch"])):
+        branch = row["branch"]
+        version = re.fullmatch(r"v\d+\.\d+\.\d+-([0-9a-f]{7,40})", row["version"])
+        if version:
+            revision = version[1]
+            prefix = branch.removesuffix("-" + revision).removesuffix("-dbcache" + row["dbcache"])
+            series[row["run_id"]] = labels.setdefault(revision, f"{prefix}-{revision}")
+        else:
+            series[row["run_id"]] = branch
+    return series
+
+
+def index_runs(successes, failures, series=None):
     branches = []
-    for r in rows:
-        b = r["branch"]
-        p = r["profile"]
-        if b not in branches:
-            branches.append(b)
-        latest[(b, p)] = r
-    return branches, latest
-
-
-def load_failed_runs(base: Path, branches, latest, stop_height):
+    latest = {}
     failed = {}
+    for rows, index in ((successes, latest), (failures, failed)):
+        for row in rows:
+            branch = series[row["run_id"]] if series is not None else row["branch"]
+            key = (branch, row["profile"])
+            if index is failed and key in latest:
+                continue
+            index[key] = row
+            if branch not in branches:
+                branches.append(branch)
+    branches.sort(key=lambda b: not is_master(b))
+    return branches, latest, failed
+
+
+def load_failed_runs(base: Path, stop_height):
+    failed = []
     for result_path in sorted((base / "runs").glob("*/result.tsv")):
         if re.search(r"-h[0-9]+$", result_path.parent.name):
             continue  # Short runs are smoke tests.
         with result_path.open(newline="") as f:
             row = next(csv.DictReader(f, delimiter="\t"), None)
-        if row is None or (row["rc"] == "0" and int(row["height"]) >= stop_height):
-            continue
-        key = (row["branch"], row["profile"])
-        if key not in latest:
-            failed[key] = row
-            if row["branch"] not in branches:
-                branches.append(row["branch"])
+        if row is not None and (row["rc"] != "0" or int(row["height"]) < stop_height):
+            failed.append(row)
     return failed
 
 
@@ -1987,14 +2002,15 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
 def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
     with (base / "profiles.tsv").open(newline="") as f:
         profile = next(csv.DictReader(f, delimiter="\t"))
-    branches, latest = latest_by_branch_profile(load_results(base))
-    failed = load_failed_runs(base, branches, latest, int(profile["stop_height"]))
+    successes = load_results(base)
+    failures = load_failed_runs(base, int(profile["stop_height"]))
+    series = chart_series(successes + failures)
+    branches, latest, failed = index_runs(successes, failures, series)
     profiles = {r["profile"]: r for r in (*latest.values(), *failed.values())}
     PROFILE_ORDER[:] = sorted(profiles, key=lambda name: -int(profiles[name]["dbcache"]))
     PROFILE_TITLES.clear()
     for name, row in profiles.items():
         PROFILE_TITLES[name] = f'{row["storage"].upper()} | dbcache={row["dbcache"]} MiB'
-    branches.sort(key=lambda b: not is_master(b))
     output.mkdir(parents=True, exist_ok=True)
     # Finish the report before exposing it, with the HTML replaced last.
     with TemporaryDirectory(dir=output) as temp:
@@ -2011,7 +2027,7 @@ def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
             plot_iops_and_pressure(base, charts, branches, latest, failed, colors)
             plot_stall_curves_and_cache_density(base, charts, branches, latest, failed, colors)
         write_markdown_summary(charts, branches, latest, failed)
-        write_html_report(base, charts, branches, latest, failed, profile)
+        write_html_report(base, charts, *index_runs(successes, failures), profile)
         for asset in sorted(charts.iterdir(), key=lambda path: path.name == "index.html"):
             asset.chmod(0o644)
             asset.replace(output / asset.name)
