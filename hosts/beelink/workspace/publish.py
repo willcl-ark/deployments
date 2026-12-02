@@ -691,57 +691,58 @@ def plot_interval_throughput(base: Path, charts: Path, branches, latest, failed,
     plt.close(fig)
 
 
+def ram_gib(base: Path, row):
+    """Return the memory visible to Linux from the free -m line in env.txt."""
+    try:
+        env = (base / "runs" / row["run_id"] / "env.txt").read_text()
+    except FileNotFoundError:
+        return None
+    match = re.search(r"^Mem:\s+(\d+)", env, re.M)
+    return int(match[1]) / 1024.0 if match else None
+
+
 def plot_memory_usage(base: Path, charts: Path, branches, latest, failed, colors):
     fig, axes = make_profile_subplots(PROFILE_ORDER)
     legend_handles = {}
     for ax, p in zip(axes, PROFILE_ORDER):
         has_data = False
         mem_cap_gb = None
+        ram = None
+        dbcache_gb = None
         for b in branches:
             r, is_fail = get_entry(latest, failed, b, p)
             if not r:
                 continue
             if r["mem_max"] != "none" and r["mem_max"].endswith("G"):
                 mem_cap_gb = float(r["mem_max"][:-1])
+            ram = ram or ram_gib(base, r)
+            dbcache_gb = float(r["dbcache"]) / 1024.0
             samples = load_samples(base, r["run_id"])
             if not samples:
                 continue
             hs = [s["h"] / 1000.0 for s in samples]
-            anon = [s["anon_gb"] for s in samples]
-            (line,) = ax.plot(
-                hs,
-                anon,
-                label=b,
-                color=colors[b],
-                linewidth=1.8,
-                alpha=0.95,
-                zorder=4,
-                linestyle="--" if is_fail else "-",
-            )
+            (line,) = ax.plot(hs, [s["anon_gb"] for s in samples], label=b, color=colors[b], linewidth=1.8,
+                              zorder=4, linestyle="--" if is_fail else "-")
+            ax.plot(hs, [s["cg_gb"] for s in samples], color=colors[b], linewidth=1.2, alpha=0.4, zorder=3,
+                    linestyle="--" if is_fail else "-")
             if b not in legend_handles or not is_fail:
                 legend_handles[b] = line
             has_data = True
-        if mem_cap_gb is not None:
-            ax.axhline(mem_cap_gb, color="black", linestyle=":", linewidth=1.3, zorder=5)
-            ax.text(
-                0.98,
-                mem_cap_gb,
-                f"MemoryMax ({mem_cap_gb:.0f}G)",
-                transform=ax.get_yaxis_transform(),
-                ha="right",
-                va="bottom",
-                fontsize=8,
-                color="#333333",
-            )
-            ax.set_ylim(0, mem_cap_gb * 1.07)
+        for value, label in ((mem_cap_gb, "MemoryMax"), (ram, "RAM visible to Linux"), (dbcache_gb, "dbcache")):
+            if value is None:
+                continue
+            ax.axhline(value, color="black", linestyle=":", linewidth=1.2, zorder=5)
+            ax.text(0.02, value, f"{label} ({value:.1f} GiB)", transform=ax.get_yaxis_transform(),
+                    ha="left", va="bottom", fontsize=8, color="#333333")
+        ax.set_ylim(0, max(ax.get_ylim()[1], (ram or 0) * 1.08))
         ax.set_title(PROFILE_TITLES.get(p, p), fontsize=10)
         ax.set_xlabel("Block height (k)")
-        ax.set_ylabel("Anonymous RSS (GiB)")
+        ax.set_ylabel("GiB")
         ax.grid(True, alpha=0.3)
         if not has_data:
             ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
 
-    fig.suptitle(with_failure_note("Anonymous Memory (RSS) vs Block Height", failed, "dashed"), fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle(with_failure_note("Memory vs Block Height (solid: anonymous memory; faint: plus page cache)", failed, "dashed"), fontsize=13, fontweight="bold", y=0.98)
     if legend_handles:
         ordered_labels = [b for b in branches if b in legend_handles]
         fig.legend(
@@ -1690,7 +1691,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         ("01_total_time_comparison.png", "Connect Time & Speedup vs master" if profile_baselines(latest) else "Connect and Wall Time"),
         ("02_progress_curves.png", "Cumulative Connect Time vs Height (All + Zoomed)"),
         ("03_block_rate_by_height.png", "Inputs per Second (25k-Block Windows)"),
-        ("04_memory_usage.png", "Anonymous Memory (RSS) vs Height"),
+        ("04_memory_usage.png", "Memory and Page Cache vs Height"),
         ("05_disk_io_cumulative.png", "Cumulative Chainstate Device Reads (log scale)"),
         ("06_io_and_flushes_summary.png", "Storage I/O Volume & Total Flush Time"),
         ("07_disk_footprint_and_flushes.png", "Peak vs Final Chainstate Size & Per-Flush Scaling"),
