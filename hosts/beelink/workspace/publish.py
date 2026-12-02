@@ -2300,7 +2300,8 @@ def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
     one_storage = len({row["storage"] for row in profiles.values()}) == 1
     for name, row in profiles.items():
         storage = "" if one_storage else f'{row["storage"].upper()} | '
-        PROFILE_TITLES[name] = f'{storage}dbcache={row["dbcache"]} MiB'
+        cap = "" if row["mem_max"] == "none" else f', {row["mem_max"]} memory cap'
+        PROFILE_TITLES[name] = f'{storage}dbcache={row["dbcache"]} MiB{cap}'
     output.mkdir(parents=True, exist_ok=True)
     # Finish the report before exposing it, with the HTML replaced last.
     with TemporaryDirectory(dir=output) as temp:
