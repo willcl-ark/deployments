@@ -97,14 +97,19 @@ count/time and final chainstate size before attributing a speedup.
 
 ## Publish and analyse
 
-Beelink serves https://bitcoin-core-benchmarks.fish.foo/ through nginx and a
+Beelink serves https://benchmarks.fish.foo/ through nginx and a
 systemd-managed Cloudflare Tunnel. Live progress comes from `/api/status.json`.
 Full runs regenerate the chart PNGs, summary and page in `/srv/bench-public`.
 The report discovers cache profiles from recorded runs, including one-off
 settings such as `ssd-4000`. The comparison table groups cache profiles by the
-binary SHA-256 recorded in `env.txt`. See `results.tsv` for milestones and
-resource usage. The charts use one colour per commit across cache profiles
-and show the latest successful run for each commit and profile.
+binary SHA-256 recorded in `env.txt`, lists options beyond those shared by
+every run, and shows the count and range of repeated runs. See `results.tsv`
+for milestones and resource usage. The charts use one colour per commit
+across cache profiles and show the latest successful run for each commit and
+profile. The first publish after a run reads its `debug.log.gz` for about 30
+seconds and caches bench stage times, inputs and LevelDB stalls per 25k
+blocks in `runs/<id>/log_stats.json`. Delete that file after changing what
+`publish.py` extracts.
 Keep the single-column charts and collapsible notes. Put public findings in
 `/srv/bench/commentary.md` and per-chart interpretations in
 `/srv/bench/chart_notes.md` under `## filename.png` headings. After editing,
