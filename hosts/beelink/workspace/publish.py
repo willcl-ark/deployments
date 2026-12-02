@@ -1027,6 +1027,11 @@ def plot_disk_footprint_and_flushes(base: Path, charts: Path, branches, latest, 
     plt.close(fig)
 
 
+def stall_seconds(samples, key):
+    """Approximate stalled seconds per sample from the 10-second PSI average."""
+    return [s[key] / 100.0 * (s["t"] - prev["t"]) for prev, s in zip(samples, samples[1:])]
+
+
 def plot_iops_and_pressure(base: Path, charts: Path, branches, latest, failed, colors):
     present_profiles = [
         p for p in PROFILE_ORDER if any((b, p) in latest or (b, p) in failed for b in branches)
@@ -1055,9 +1060,9 @@ def plot_iops_and_pressure(base: Path, charts: Path, branches, latest, failed, c
             last = srows[-1]
             rios = last["cs_rios"]
             rb = last["cs_r_gb"] * 1e9
-            r_kib = (rb / 1024.0 / rios) if rios > 1000 else 0.0
-            avg_io = sum(s["psi_io"] for s in srows) / len(srows)
-            avg_mem = sum(s["psi_mem"] for s in srows) / len(srows)
+            r_kib = (rb / 1024.0 / rios) if rb >= 1e9 else 0.0
+            avg_io = sum(stall_seconds(srows, "psi_io"))
+            avg_mem = sum(stall_seconds(srows, "psi_mem"))
             ref_m = last["refault"] / 1e6
             stats[(b, p)] = {
                 "rios_m": rios / 1e6,
@@ -1131,7 +1136,7 @@ def plot_iops_and_pressure(base: Path, charts: Path, branches, latest, failed, c
         ax_iosz.set_xticks(x_io)
         ax_iosz.set_xticklabels(io_profiles)
         ax_iosz.set_ylabel("Avg Read Size (KiB / I/O, log)")
-        ax_iosz.set_title("Average Read Request Size (4 KiB = ideal random page read)")
+        ax_iosz.set_title("Average Read Request Size (runs reading at least 1 GB)")
         ax_iosz.grid(axis="y", which="both", alpha=0.25)
 
     # Panel 3: Full-Cgroup Stall Time (psi_io_full solid + psi_mem_full hatched top)
@@ -1161,8 +1166,8 @@ def plot_iops_and_pressure(base: Path, charts: Path, branches, latest, failed, c
                 bar.set_alpha(0.55)
                 bar.set_edgecolor("#111111")
             tot = io_v + mem_v
-            if tot >= 0.05:
-                lbl = f"{io_v:.1f}+{mem_v:.1f}%" if mem_v >= 0.8 else f"{tot:.1f}%"
+            if tot >= 0.5:
+                lbl = f"{io_v:.0f}+{mem_v:.0f}s" if mem_v >= 0.05 * tot else f"{tot:.0f}s"
                 ax_psi.annotate(
                     lbl,
                     xy=(bar.get_x() + bar.get_width() / 2.0, tot),
@@ -1176,8 +1181,8 @@ def plot_iops_and_pressure(base: Path, charts: Path, branches, latest, failed, c
     ax_psi.margins(y=0.30)
     ax_psi.set_xticks(x_all)
     ax_psi.set_xticklabels(present_profiles)
-    ax_psi.set_ylabel("Mean Full-Cgroup Stall (% of run)")
-    ax_psi.set_title("Mean Stall Pressure: PSI I/O (solid) + PSI Memory Reclaim (red hatch)")
+    ax_psi.set_ylabel("Seconds fully stalled (approx.)")
+    ax_psi.set_title("Stall Time: PSI I/O (solid) + PSI Memory Reclaim (red hatch)")
     ax_psi.grid(axis="y", alpha=0.3)
 
     # Panel 4: Page-Cache Refaults (workingset_refault_file, millions, log)
@@ -1214,7 +1219,7 @@ def plot_iops_and_pressure(base: Path, charts: Path, branches, latest, failed, c
     ax_ref.set_title("OS Page-Cache Thrashing (workingset_refault_file)")
     ax_ref.grid(axis="y", which="both", alpha=0.25)
 
-    fig.suptitle("Storage Read Efficiency, Cgroup Stall Pressure (PSI), & Page-Cache Thrashing", fontsize=13, fontweight="bold", y=0.985)
+    fig.suptitle("Storage Read Efficiency, Cgroup Stall Time (PSI), & Page-Cache Thrashing", fontsize=13, fontweight="bold", y=0.985)
     ordered_labels = [b for b in branches if b in legend_handles]
     fig.legend(
         [legend_handles[b] for b in ordered_labels],
@@ -1231,31 +1236,33 @@ def plot_iops_and_pressure(base: Path, charts: Path, branches, latest, failed, c
 
 
 def plot_stall_curves_and_cache_density(base: Path, charts: Path, branches, latest, failed, colors):
-    fig, axes = plt.subplots(len(PROFILE_ORDER), 2, figsize=(15, 5 * len(PROFILE_ORDER) + 1), squeeze=False)
+    fig_height = 5 * len(PROFILE_ORDER) + 1
+    fig, axes = plt.subplots(len(PROFILE_ORDER), 2, figsize=(15, fig_height), squeeze=False)
     legend_handles = {}
     for prof, (ax, ax2) in zip(PROFILE_ORDER, axes):
         plot_stall_and_density_profile(base, prof, ax, ax2, branches, latest, failed, colors, legend_handles)
 
-    fig.suptitle("Live I/O Stall Pressure Over Chain Height & In-Memory UTXO Density", fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle("I/O Stall Time Over Chain Height & In-Memory UTXO Density", fontsize=13, fontweight="bold",
+                 y=1 - 0.25 / fig_height)
     if legend_handles:
         ordered_labels = [b for b in branches if b in legend_handles]
         fig.legend(
             [legend_handles[b] for b in ordered_labels],
             ordered_labels,
             loc="upper center",
-            bbox_to_anchor=(0.5, 0.935),
+            bbox_to_anchor=(0.5, 1 - 0.6 / fig_height),
             ncol=min(len(ordered_labels), 8),
             fontsize=8.5,
             frameon=True,
         )
-    fig.tight_layout(rect=[0, 0, 1, 0.87])
+    fig.tight_layout(rect=[0, 0, 1, 1 - 1.1 / fig_height])
     fig.savefig(charts / "09_stall_curves_and_cache_density.png", dpi=160)
     plt.close(fig)
 
 
 def plot_stall_and_density_profile(base, prof, ax, ax2, branches, latest, failed, colors, legend_handles):
     bin_w = 50000
-    title = f"I/O Stall Pressure vs Height ({prof}, 50k-block bins)"
+    title = f"I/O Stall Time per 50k Blocks ({prof})"
     has_data = False
     for b in branches:
         r, is_fail = get_entry(latest, failed, b, prof)
@@ -1265,15 +1272,15 @@ def plot_stall_and_density_profile(base, prof, ax, ax2, branches, latest, failed
         if not srows:
             continue
         buckets = {}
-        for s in srows:
+        for s, stalled in zip(srows[1:], stall_seconds(srows, "psi_io")):
             bidx = int(s["h"] // bin_w)
-            buckets.setdefault(bidx, []).append(s["psi_io"])
+            buckets.setdefault(bidx, []).append(stalled)
         xs, ys = [], []
         for bidx in sorted(buckets):
             if bidx * bin_w >= 950000:
                 continue
             xs.append((bidx * bin_w + bin_w / 2.0) / 1000.0)
-            ys.append(sum(buckets[bidx]) / len(buckets[bidx]))
+            ys.append(sum(buckets[bidx]))
         if xs:
             (line,) = ax.plot(
                 xs,
@@ -1292,7 +1299,7 @@ def plot_stall_and_density_profile(base, prof, ax, ax2, branches, latest, failed
             has_data = True
     ax.set_title(title, fontsize=10)
     ax.set_xlabel("Block height (k)")
-    ax.set_ylabel("Mean PSI I/O full stall (%)")
+    ax.set_ylabel("Seconds fully stalled on I/O (approx.)")
     ax.grid(True, alpha=0.3)
     if not has_data:
         ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
@@ -1349,6 +1356,8 @@ def plot_stall_and_density_profile(base, prof, ax, ax2, branches, latest, failed
         ax2.set_xticklabels(dens_branches, rotation=32, ha="right", fontsize=8)
         ax2.set_ylabel("Bytes per UTXO (lower is denser)")
         ax2.set_title(f"UTXO Cache Density ({prof}, h≈949k)", fontsize=10)
+        ax2.text(0.99, 0.98, "solid: coins cache reported by bitcoind\nhatched: rest of peak anonymous memory",
+                 transform=ax2.transAxes, ha="right", va="top", fontsize=8)
         ax2.grid(axis="y", alpha=0.3)
     else:
         ax2.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax2.transAxes, color="gray")
@@ -1658,8 +1667,8 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         ("05_disk_io_cumulative.png", "Cumulative Chainstate Device Reads"),
         ("06_io_and_flushes_summary.png", "Chainstate I/O Volume & Time Spent Flushing"),
         ("07_disk_footprint_and_flushes.png", "Chainstate Size & Duration of Each Flush"),
-        ("08_iops_and_pressure.png", "Read I/O Efficiency, Stall Pressure (PSI), & Page-Cache Refaults"),
-        ("09_stall_curves_and_cache_density.png", "Live I/O Stall Pressure & In-Memory UTXO Density"),
+        ("08_iops_and_pressure.png", "Read I/O Efficiency, Stall Time (PSI), & Page-Cache Refaults"),
+        ("09_stall_curves_and_cache_density.png", "I/O Stall Time Over Height & In-Memory UTXO Density"),
     ]
 
     def binary_key(row):
