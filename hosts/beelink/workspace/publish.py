@@ -1363,6 +1363,79 @@ def plot_stall_and_density_profile(base, prof, ax, ax2, branches, latest, failed
         ax2.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax2.transAxes, color="gray")
 
 
+STAGE_GROUPS = [
+    ("Load block from disk", "#257de0", ["Load block from disk"]),
+    ("Sanity checks", "#f47230", ["Sanity checks"]),
+    ("Connect transactions", "#00b894", ["Connect N transactions"]),
+    ("Wait for script checks", "#f2a600", []),
+    ("Write or queue undo data", "#ee7fac", ["Write undo data", "Queue undo data"]),
+    ("Flush block changes into coins cache", "#008a17", ["Flush"]),
+    ("Other measured stages", "#6a4ce2", ["Fork checks", "Index writing", "Writing chainstate",
+                                          "Connect postprocess", "Confirm"]),
+    ("Not attributed to a stage", "#b8bcc6", []),
+]
+
+
+def stage_shares(stats, stop_height):
+    """Split each window's Connect block time into stage groups, as fractions."""
+    stages = stats["stages"]
+    windows = sorted((w for w in stages.get("Connect block", {}) if int(w) * stats["window"] < stop_height), key=int)
+
+    def total(names, window):
+        return sum(stages.get(name, {}).get(window, 0.0) for name in names)
+
+    xs, rows = [], []
+    for window in windows:
+        block = total(["Connect block"], window)
+        if block <= 0:
+            continue
+        parts = []
+        for label, _, names in STAGE_GROUPS:
+            if label == "Wait for script checks":
+                parts.append(max(0.0, total(["Verify N txins"], window) - total(["Connect N transactions"], window)))
+            elif label == "Not attributed to a stage":
+                parts.append(max(0.0, block - sum(parts)))
+            else:
+                parts.append(total(names, window))
+        xs.append((int(window) + 0.5) * stats["window"] / 1000.0)
+        rows.append([part / block for part in parts])
+    return xs, rows
+
+
+def plot_stage_breakdown(base: Path, charts: Path, branches, latest, failed, stop_height):
+    fig_height = 3.6 * len(PROFILE_ORDER) + 1.6
+    fig, axes = plt.subplots(len(PROFILE_ORDER), len(branches), figsize=(7.5 * len(branches), fig_height),
+                             sharex=True, sharey=True, squeeze=False)
+    for row_axes, p in zip(axes, PROFILE_ORDER):
+        for ax, b in zip(row_axes, branches):
+            r, _ = get_entry(latest, failed, b, p)
+            stats = load_log_stats(base, r["run_id"]) if r else None
+            xs, rows = stage_shares(stats, stop_height) if stats else ([], [])
+            ax.set_title(f"{b} · {PROFILE_TITLES.get(p, p)}", fontsize=10)
+            if not xs:
+                ax.text(0.5, 0.5, "No bench log", ha="center", va="center", transform=ax.transAxes, color="gray")
+                continue
+            ax.stackplot(xs, np.array(rows).T * 100.0, colors=[color for _, color, _ in STAGE_GROUPS],
+                         edgecolor="white", linewidth=0.5)
+            summed = sum(stats["stages"]["Connect block"].values())
+            ax.text(0.99, 0.03, f"Connect block summed over blocks: {summed:,.0f}s\nconnect wall time: {float(r['connect_s']):,.0f}s",
+                    transform=ax.transAxes, ha="right", va="bottom", fontsize=8,
+                    bbox={"facecolor": "white", "alpha": 0.8, "edgecolor": "none"})
+            ax.set_ylim(0, 100)
+            ax.set_ylabel("% of Connect block time")
+            ax.grid(True, alpha=0.3)
+    for ax in axes[-1]:
+        ax.set_xlabel("Block height (k)")
+    handles = [plt.Rectangle((0, 0), 1, 1, color=color) for _, color, _ in STAGE_GROUPS]
+    fig.legend(handles, [label for label, _, _ in STAGE_GROUPS], loc="upper center",
+               bbox_to_anchor=(0.5, 1 - 0.55 / fig_height), ncol=4, fontsize=8.5, frameon=True)
+    fig.suptitle("Where Block Connection Time Goes (-debug=bench, 25k-block windows)", fontsize=13,
+                 fontweight="bold", y=1 - 0.2 / fig_height)
+    fig.tight_layout(rect=[0, 0, 1, 1 - 1.3 / fig_height])
+    fig.savefig(charts / "10_stage_breakdown.png", dpi=160)
+    plt.close(fig)
+
+
 def build_auto_analysis(base: Path, branches, latest, failed):
     """Generate automatic per-profile observations from completed and failed runs."""
     items = []
@@ -1669,6 +1742,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         ("07_disk_footprint_and_flushes.png", "Chainstate Size & Duration of Each Flush"),
         ("08_iops_and_pressure.png", "Read I/O Efficiency, Stall Time (PSI), & Page-Cache Refaults"),
         ("09_stall_curves_and_cache_density.png", "I/O Stall Time Over Height & In-Memory UTXO Density"),
+        ("10_stage_breakdown.png", "Where Block Connection Time Goes"),
     ]
 
     def binary_key(row):
@@ -2176,6 +2250,7 @@ def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
             plot_disk_footprint_and_flushes(base, charts, branches, latest, failed, colors)
             plot_iops_and_pressure(base, charts, branches, latest, failed, colors)
             plot_stall_curves_and_cache_density(base, charts, branches, latest, failed, colors)
+            plot_stage_breakdown(base, charts, branches, latest, failed, int(profile["stop_height"]))
         write_markdown_summary(charts, branches, latest, failed)
         write_html_report(base, charts, *index_runs(successes, failures), successes)
         for asset in sorted(charts.iterdir(), key=lambda path: path.name == "index.html"):
