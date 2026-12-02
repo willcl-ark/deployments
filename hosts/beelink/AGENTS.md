@@ -58,8 +58,12 @@ and disables bench, tests and ZMQ. Check `bin/<series>.build` and
 ssh will@beelink 'cd /srv/bench && nix develop ./profiles/bix-clang-eef14ae --command ccache -s'
 ```
 
-Each run rebuilds mainnet chainstate offline from genesis to height 950,000
-with profile `ssd-24000` (`-dbcache=24000 -par=16`, uncapped memory, no swap).
+Each queued job rebuilds mainnet chainstate offline from genesis to height
+950,000 once for every profile in `profiles.tsv`, all with `-par=16` and no swap:
+`ssd-24000` (`-dbcache=24000`, uncapped memory), `ssd-4000` (`-dbcache=4000`,
+8G `MemoryMax`) and `ssd-450` (`-dbcache=450`, 4G `MemoryMax`). Profile names
+omit the cap, so remove uncapped runs from a capped profile rather than mixing
+them. Use `PROFILES="ssd-4000"` with `run_matrix.sh` to run some profiles only.
 The Ryzen AI 9 HX 470 has 32 GiB installed, of which 4 GiB is reserved for
 graphics. `run_one.sh` enables `-prevoutfetchthreads=16` and `-connectwindow=64`
 when the binary supports them. Give changed flags a distinct series label.
@@ -102,7 +106,7 @@ Beelink serves https://benchmarks.fish.foo/ through nginx and a
 systemd-managed Cloudflare Tunnel. Live progress comes from `/api/status.json`.
 Full runs regenerate the chart PNGs, summary and page in `/srv/bench-public`.
 The report discovers cache profiles from recorded runs, including one-off
-settings such as `ssd-4000`. The comparison table groups cache profiles by the
+settings such as `ssd-8000`. The comparison table groups cache profiles by the
 binary SHA-256 recorded in `env.txt`, lists options beyond those shared by
 every run, and shows the count and range of repeated runs. See `results.tsv`
 for milestones and resource usage. The charts use one colour per commit
