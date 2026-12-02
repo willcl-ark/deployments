@@ -1798,7 +1798,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
 
     chart_cards = [
         ("01_total_time_comparison.png", "Connect Time & Speedup vs master" if profile_baselines(latest) else "Connect and Wall Time"),
-        ("02_progress_curves.png", "Cumulative Connect Time vs Height (All + Zoomed)"),
+        ("02_progress_curves.png", "Cumulative Connect Time & Speedup per 25k Blocks"),
         ("03_block_rate_by_height.png", "Inputs per Second (25k-Block Windows)"),
         ("04_memory_usage.png", "Memory and Page Cache vs Height"),
         ("05_disk_io_cumulative.png", "Cumulative Chainstate Device Reads"),
