@@ -246,8 +246,17 @@ def load_cache_density(base: Path, run_id: str):
     return res
 
 
-def baseline(branches):
-    return next((b for b in branches if b == "master" or b.startswith("master-")), None)
+def is_master(branch):
+    return branch == "master" or branch.startswith("master-")
+
+
+def profile_baselines(latest):
+    """Use the first successful master series with a connect time in each profile."""
+    baselines = {}
+    for (branch, profile), row in latest.items():
+        if is_master(branch) and row["connect_s"] != "-":
+            baselines.setdefault(profile, (branch, float(row["connect_s"])))
+    return baselines
 
 
 def make_profile_subplots(profiles):
@@ -302,7 +311,7 @@ def plot_total_time(charts: Path, branches, latest, failed, colors):
     if not present_profiles:
         return
 
-    base_b = baseline(branches)
+    baselines = profile_baselines(latest)
     fig, axes = plt.subplots(1, 2, figsize=(15.5, 6.1), sharey=False)
     x = np.arange(len(present_profiles))
     width = 0.84 / max(1, len(branches))
@@ -347,16 +356,12 @@ def plot_total_time(charts: Path, branches, latest, failed, colors):
 
     # Panel 2: Speedup vs master (higher is faster), or wall time if master is absent
     ax1 = axes[1]
-    if base_b is not None:
-        base_t = {}
-        for p in present_profiles:
-            rb, _ = get_entry(latest, failed, base_b, p)
-            base_t[p] = float(rb["connect_s"]) if (base_b, p) in latest and rb["connect_s"] != "-" else 0.0
+    if baselines:
         for i, b in enumerate(branches):
             vals, fails = [], []
             for p in present_profiles:
                 r, is_fail = get_entry(latest, failed, b, p)
-                tb = base_t[p]
+                _, tb = baselines.get(p, (None, 0.0))
                 t = float(r["connect_s"]) if r and r["connect_s"] != "-" else 0.0
                 vals.append(tb / t if not is_fail and tb > 0 and t > 0 else 0.0)
                 fails.append(is_fail)
@@ -384,8 +389,8 @@ def plot_total_time(charts: Path, branches, latest, failed, colors):
         ax1.margins(y=0.26 if narrow else 0.14)
         ax1.set_xticks(x)
         ax1.set_xticklabels(present_profiles, rotation=20, ha="right")
-        ax1.set_ylabel(f"Speedup vs {base_b} (higher is faster)")
-        ax1.set_title(f"Connect Speedup vs {base_b} (x)")
+        ax1.set_ylabel("Speedup vs master (higher is faster)")
+        ax1.set_title("Connect Speedup vs Master at the Same Cache Size (x)")
         ax1.grid(axis="y", alpha=0.3)
     else:
         for i, b in enumerate(branches):
@@ -438,13 +443,13 @@ def plot_total_time(charts: Path, branches, latest, failed, colors):
 
 
 def plot_progress_curves(base: Path, charts: Path, branches, latest, failed, colors):
-    master = baseline(branches)
-    has_master = master is not None and len(branches) >= 2 and len(PROFILE_ORDER) <= 3
+    candidates = [b for b in branches if not is_master(b)]
+    has_master = 0 < len(candidates) < len(branches) and len(PROFILE_ORDER) <= 3
     if has_master:
         fig, axes_2d = plt.subplots(2, len(PROFILE_ORDER), figsize=(16.5, 9.6), sharex=True, squeeze=False)
         row_specs = [
             (list(axes_2d[0]), branches, ""),
-            (list(axes_2d[1]), [b for b in branches if b != master], " (zoomed, excl. master)"),
+            (list(axes_2d[1]), candidates, " (zoomed, excl. master)"),
         ]
     else:
         fig, axes = make_profile_subplots(PROFILE_ORDER)
@@ -1439,27 +1444,22 @@ def write_markdown_summary(charts: Path, branches, latest, failed):
                 f"{r['flushes']} | {r['flush_s']} | {r['chainstate_MiB']} |"
             )
 
-    if baseline(branches) and len(branches) >= 2:
-        base_b = baseline(branches)
-        ordered_b = [base_b] + [b for b in branches if b != base_b]
+    baselines = profile_baselines(latest)
+    if baselines and len(branches) >= 2:
         present_p = [
-            p for p in PROFILE_ORDER if any(get_entry(latest, failed, b, p)[0] is not None for b in ordered_b)
+            p for p in PROFILE_ORDER if any(get_entry(latest, failed, b, p)[0] is not None for b in branches)
         ]
         if present_p:
             hdr = "| Branch | " + " | ".join(f"`{p}`" for p in present_p) + " |"
             sep = "| --- | " + " | ".join("---:" for _ in present_p) + " |"
             lines += [
                 "",
-                f"## Connect Time Comparison (baseline: `{base_b}`)",
+                "## Connect Time Comparison Against Master Within Each Profile",
                 "",
                 hdr,
                 sep,
             ]
-            base_t = {}
-            for p in present_p:
-                r_base, _ = get_entry(latest, failed, base_b, p)
-                base_t[p] = float(r_base["connect_s"]) if (base_b, p) in latest and r_base["connect_s"] != "-" else 0.0
-            for b in ordered_b:
+            for b in branches:
                 cols = []
                 for p in present_p:
                     r, is_fail = get_entry(latest, failed, b, p)
@@ -1468,15 +1468,16 @@ def write_markdown_summary(charts: Path, branches, latest, failed):
                         continue
                     t = float(r["connect_s"])
                     tag = " (failed)" if is_fail else ""
-                    tb = base_t[p]
-                    if b == base_b or tb <= 0 or is_fail:
+                    base_branch, tb = baselines.get(p, (None, 0.0))
+                    if b == base_branch:
+                        tag = " (baseline)"
+                    if tag or tb <= 0:
                         cols.append(f"{t/60.0:.2f}m ({t:.1f}s){tag}")
                     else:
                         pct = (t - tb) / tb * 100.0
                         ratio = tb / t if t > 0 else 0.0
                         cols.append(f"{t/60.0:.2f}m ({pct:+.1f}%, {ratio:.2f}x){tag}")
-                b_label = f"`{b}` (baseline)" if b == base_b else f"`{b}`"
-                lines.append(f"| {b_label} | " + " | ".join(cols) + " |")
+                lines.append(f"| `{b}` | " + " | ".join(cols) + " |")
 
     (charts / "summary.md").write_text("\n".join(lines) + "\n")
 
@@ -1506,7 +1507,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     chart_cards = [
-        ("01_total_time_comparison.png", "Connect Time & Speedup vs master" if baseline(branches) else "Connect and Wall Time"),
+        ("01_total_time_comparison.png", "Connect Time & Speedup vs master" if profile_baselines(latest) else "Connect and Wall Time"),
         ("02_progress_curves.png", "Cumulative Connect Time vs Height (All + Zoomed)"),
         ("03_block_rate_by_height.png", "Throughput (25k-Block Windows)"),
         ("04_memory_usage.png", "Anonymous Memory (RSS) vs Height"),
@@ -1565,38 +1566,34 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
             )
 
     speedup_section = ""
-    if baseline(branches) and len(branches) >= 2:
-        base_b = baseline(branches)
-        ordered_b = [base_b] + [b for b in branches if b != base_b]
+    baselines = profile_baselines(latest)
+    if baselines and len(branches) >= 2:
         present_p = [
-            p for p in PROFILE_ORDER if any(get_entry(latest, failed, b, p)[0] is not None for b in ordered_b)
+            p for p in PROFILE_ORDER if any(get_entry(latest, failed, b, p)[0] is not None for b in branches)
         ]
         if present_p:
-            base_t = {}
-            for p in present_p:
-                r_base, _ = get_entry(latest, failed, base_b, p)
-                base_t[p] = float(r_base["connect_s"]) if (base_b, p) in latest and r_base["connect_s"] != "-" else 0.0
             srows = []
-            for b in ordered_b:
-                b_tag = " <span class='muted'>(baseline)</span>" if b == base_b else ""
-                tds = [f"<td><strong><code>{html.escape(b)}</code></strong>{b_tag}</td>"]
+            for b in branches:
+                tds = [f"<td><strong><code>{html.escape(b)}</code></strong></td>"]
                 for p in present_p:
                     r, is_fail = get_entry(latest, failed, b, p)
                     if not r or r["connect_s"] == "-":
                         tds.append("<td class='num muted'>-</td>")
                         continue
                     t = float(r["connect_s"])
-                    fail_tag = " <span class='badge fail'>FAIL</span>" if is_fail else ""
-                    tb = base_t[p]
-                    if b == base_b or tb <= 0 or is_fail:
-                        tds.append(f"<td class='num'><strong>{t/60.0:.2f}m</strong> <span class='muted'>({t:.1f}s)</span>{fail_tag}</td>")
+                    tag = " <span class='badge fail'>FAIL</span>" if is_fail else ""
+                    base_branch, tb = baselines.get(p, (None, 0.0))
+                    if b == base_branch:
+                        tag = " <span class='muted'>(baseline)</span>"
+                    if tag or tb <= 0:
+                        tds.append(f"<td class='num'><strong>{t/60.0:.2f}m</strong> <span class='muted'>({t:.1f}s)</span>{tag}</td>")
                     else:
                         pct = (t - tb) / tb * 100.0
                         ratio = tb / t if t > 0 else 0.0
                         cls = "pos" if pct < 0 else "neg"
                         tds.append(
                             f"<td class='num'><strong>{t/60.0:.2f}m</strong> "
-                            f"<span class='{cls}'>({pct:+.1f}%, {ratio:.2f}x)</span>{fail_tag}</td>"
+                            f"<span class='{cls}'>({pct:+.1f}%, {ratio:.2f}x)</span></td>"
                         )
                 srows.append("<tr>" + "".join(tds) + "</tr>")
             ths = "".join(
@@ -1605,7 +1602,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
             )
             speedup_section = f"""
             <section class="card">
-              <h2>Connect Time Comparison Across Branches (baseline: <code>{html.escape(base_b)}</code>)</h2>
+              <h2>Connect Time Comparison Against Master Within Each Profile</h2>
               <div class="table-wrap">
                 <table>
                   <thead>
@@ -2063,10 +2060,7 @@ def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
     PROFILE_TITLES.clear()
     for name, row in profiles.items():
         PROFILE_TITLES[name] = f'{row["storage"].upper()} | dbcache={row["dbcache"]} MiB'
-    master = baseline(branches)
-    if master:
-        branches.remove(master)
-        branches.insert(0, master)
+    branches.sort(key=lambda b: not is_master(b))
     output.mkdir(parents=True, exist_ok=True)
     # Finish the report before exposing it, with the HTML replaced last.
     with TemporaryDirectory(dir=output) as temp:
