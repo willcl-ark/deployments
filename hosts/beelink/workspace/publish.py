@@ -261,6 +261,63 @@ def load_cache_density(base: Path, run_id: str):
     return res
 
 
+LOG_WINDOW = 25000
+
+
+def load_log_stats(base: Path, run_id: str):
+    """Summarise debug.log per 25k-block window, cached in log_stats.json.
+
+    Returns bench stage seconds keyed by stage name, verified inputs, LevelDB
+    write stalls and compaction output per window.
+    """
+    run_dir = base / "runs" / run_id
+    cache_path = run_dir / "log_stats.json"
+    if cache_path.exists():
+        return json.loads(cache_path.read_text())
+    log_gz = run_dir / "debug.log.gz"
+    if not log_gz.exists():
+        return None
+
+    bench_re = re.compile(r"\[bench\] +- ([^:]+): ([0-9.]+)ms")
+    tip_re = re.compile(r"UpdateTip:.*? height=(\d+) ")
+    txins_re = re.compile(r"Verify (\d+) txins")
+    compacted_re = re.compile(r"Compacted .* => (\d+) bytes")
+    stats = {"window": LOG_WINDOW, "stages": {}, "txins": {}, "l0_stalls": {}, "memtable_stalls": {},
+             "compacted_bytes": {}}
+
+    def add(name, window, value):
+        stats[name][window] = stats[name].get(window, 0) + value
+
+    height = 0
+    with gzip.open(log_gz, "rt", errors="ignore") as f:
+        for line in f:
+            window = str(height // LOG_WINDOW)
+            if "[bench]" in line:
+                m = bench_re.search(line)
+                if not m:
+                    continue
+                stage = re.sub(r"\d+", "N", m[1].strip())
+                times = stats["stages"].setdefault(stage, {})
+                times[window] = times.get(window, 0.0) + float(m[2]) / 1000.0
+                if stage == "Verify N txins":
+                    add("txins", window, int(txins_re.search(line)[1]))
+            elif "UpdateTip:" in line:
+                m = tip_re.search(line)
+                if m:
+                    height = int(m[1])
+            elif "[leveldb]" in line:
+                if "Too many L0 files; waiting" in line:
+                    add("l0_stalls", window, 1)
+                elif "memtable full; waiting" in line:
+                    add("memtable_stalls", window, 1)
+                elif "Compacted " in line:
+                    m = compacted_re.search(line)
+                    if m:
+                        add("compacted_bytes", window, int(m[1]))
+    cache_path.write_text(json.dumps(stats))
+    return stats
+
+
 def with_failure_note(title, failed, mark):
     return f"{title} ({mark} = OOM/failed)" if failed else title
 
@@ -584,15 +641,17 @@ def plot_interval_throughput(base: Path, charts: Path, branches, latest, failed,
             if not r:
                 continue
             hs, ts = load_milestones(base, r["run_id"])
-            if len(hs) < 2:
+            stats = load_log_stats(base, r["run_id"])
+            if len(hs) < 2 or not stats:
                 continue
             xs, ys = [], []
             for j in range(1, len(hs)):
                 dh = hs[j] - hs[j - 1]
                 dt = ts[j] - ts[j - 1]
-                if dh >= 1000 and dt > 0:
+                inputs = stats["txins"].get(str(hs[j - 1] // LOG_WINDOW), 0)
+                if dh >= 1000 and dt > 0 and inputs > 0:
                     xs.append((hs[j] + hs[j - 1]) / 2000.0)
-                    ys.append(dh / dt)
+                    ys.append(inputs / dt / 1e6)
             if xs:
                 (line,) = ax.plot(
                     xs,
@@ -609,13 +668,13 @@ def plot_interval_throughput(base: Path, charts: Path, branches, latest, failed,
                 has_data = True
         ax.set_title(PROFILE_TITLES.get(p, p), fontsize=10)
         ax.set_xlabel("Block height (k)")
-        ax.set_ylabel("Throughput (blocks / s, log)")
+        ax.set_ylabel("Inputs connected (millions / s, log)")
         ax.set_yscale("log")
         ax.grid(True, which="both", alpha=0.25)
         if not has_data:
             ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
 
-    fig.suptitle("Block Connection Throughput Across Chain Height (25k-block windows)", fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle("Transaction Inputs Connected per Second (25k-block windows)", fontsize=13, fontweight="bold", y=0.98)
     if legend_handles:
         ordered_labels = [b for b in branches if b in legend_handles]
         fig.legend(
@@ -1630,7 +1689,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
     chart_cards = [
         ("01_total_time_comparison.png", "Connect Time & Speedup vs master" if profile_baselines(latest) else "Connect and Wall Time"),
         ("02_progress_curves.png", "Cumulative Connect Time vs Height (All + Zoomed)"),
-        ("03_block_rate_by_height.png", "Throughput (25k-Block Windows)"),
+        ("03_block_rate_by_height.png", "Inputs per Second (25k-Block Windows)"),
         ("04_memory_usage.png", "Anonymous Memory (RSS) vs Height"),
         ("05_disk_io_cumulative.png", "Cumulative Chainstate Device Reads (log scale)"),
         ("06_io_and_flushes_summary.png", "Storage I/O Volume & Total Flush Time"),
