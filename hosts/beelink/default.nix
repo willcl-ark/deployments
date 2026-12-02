@@ -166,5 +166,35 @@ in
     };
   };
 
+  # The AQC113 has twice lost its link under benchmark load and kept it down
+  # until a reboot. Rebinding its driver reinitialises the card.
+  systemd.services.ethernet-watchdog = {
+    description = "Reset the Ethernet card when its link stays down";
+    startAt = "minutely";
+    serviceConfig = {
+      Type = "oneshot";
+      RuntimeDirectory = "ethernet-watchdog";
+      RuntimeDirectoryPreserve = true;
+    };
+    script = ''
+      card=0000:c3:00.0
+      down=/run/ethernet-watchdog/down
+      if [[ $(cat /sys/class/net/eno1/carrier 2>/dev/null) == 1 ]]; then
+        rm -f "$down"
+        millidegrees=$(cat /sys/bus/pci/devices/$card/hwmon/hwmon*/temp1_input)
+        echo "eno1 link up, card at $((millidegrees / 1000)) C"
+      elif [[ ! -e $down ]]; then
+        touch "$down"
+        echo "eno1 has no link"
+      else
+        echo "eno1 has had no link for two checks, rebinding $card"
+        rm -f "$down"
+        echo "$card" > /sys/bus/pci/drivers/atlantic/unbind || true
+        sleep 2
+        echo "$card" > /sys/bus/pci/drivers/atlantic/bind
+      fi
+    '';
+  };
+
   system.stateVersion = "26.11";
 }

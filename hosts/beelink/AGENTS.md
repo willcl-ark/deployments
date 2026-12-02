@@ -47,6 +47,12 @@ Follow a running node from the workstation with
 `runs/RUN_ID/result.tsv` and `memory.events`. Check `oom_kill` before
 attributing exit 137 to memory pressure.
 
+Runs continue offline if Beelink loses its network. Its AQC113 Ethernet card
+has dropped its link under load without recovering. The minutely
+`ethernet-watchdog` service rebinds the card's driver after two checks without
+a link, and logs the card's temperature otherwise. Read
+`journalctl -u ethernet-watchdog` after an outage.
+
 ## What runs
 
 The worker builds the exact commit on Beelink using pinned Bix Clang with
