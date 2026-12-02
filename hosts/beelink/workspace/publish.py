@@ -921,8 +921,9 @@ def plot_disk_footprint_and_flushes(base: Path, charts: Path, branches, latest, 
     if not present_profiles:
         return
 
-    fig = plt.figure(figsize=(17.2, 5 * len(present_profiles) + 1))
-    grid = fig.add_gridspec(len(present_profiles), 3)
+    fig_height = 4.2 * len(present_profiles) + 1.6
+    fig = plt.figure(figsize=(17.2, fig_height))
+    grid = fig.add_gridspec(len(present_profiles), 2, width_ratios=[1, 2])
     legend_handles = {}
     narrow = len(branches) >= 5
 
@@ -967,7 +968,7 @@ def plot_disk_footprint_and_flushes(base: Path, charts: Path, branches, latest, 
                 bar_e.set_edgecolor("#111111")
             tot = f_gb + ex_gb
             if tot > 0:
-                lbl = f"{f_gb:.1f}/{tot:.1f}G" if ex_gb >= 1.5 else f"{f_gb:.1f}G"
+                lbl = f"{f_gb:.1f}/{tot:.1f}G"
                 ax0.annotate(
                     lbl,
                     xy=(bar_e.get_x() + bar_e.get_width() / 2.0, tot),
@@ -982,87 +983,46 @@ def plot_disk_footprint_and_flushes(base: Path, charts: Path, branches, latest, 
     ax0.set_xticks(x)
     ax0.set_xticklabels(present_profiles, rotation=20, ha="right")
     ax0.set_ylabel("Chainstate Disk Size (GiB)")
-    ax0.set_title("Chainstate Size: Final (solid) + Peak (hatched)")
+    ax0.set_title("Chainstate Size: Final / Peak (hatched)")
     ax0.grid(axis="y", alpha=0.3)
 
     for i, prof in enumerate(present_profiles):
-        for col, smooth_win, title in [
-            (1, 1, "Per-Flush Duration vs Height"),
-            (2, 15, "Per-Flush Duration (15-flush average)"),
-        ]:
-            ax = fig.add_subplot(grid[i, col])
-            has_data = False
-            for b in branches:
-                r, is_fail = get_entry(latest, failed, b, prof)
-                if not r:
-                    continue
-                fl = load_flushes(base, r["run_id"])
-                if not fl:
-                    continue
-                hs = [f[0] / 1000.0 for f in fl]
-                ds = [f[2] for f in fl]
-                if smooth_win <= 1 or len(ds) < smooth_win:
-                    (line,) = ax.plot(
-                        hs,
-                        ds,
-                        label=b,
-                        color=colors[b],
-                        linewidth=1.7,
-                        alpha=0.92,
-                        marker="o",
-                        markersize=3.8,
-                        linestyle="--" if is_fail else "-",
-                        zorder=4,
-                    )
-                else:
-                    ax.scatter(
-                        hs,
-                        ds,
-                        color=colors[b],
-                        s=7,
-                        alpha=0.28,
-                        zorder=2,
-                    )
-                    # Centered rolling mean
-                    half = smooth_win // 2
-                    sm_h, sm_d = [], []
-                    for idx in range(len(ds)):
-                        lo = max(0, idx - half)
-                        hi = min(len(ds), idx + half + 1)
-                        sm_h.append(hs[idx])
-                        sm_d.append(sum(ds[lo:hi]) / (hi - lo))
-                    (line,) = ax.plot(
-                        sm_h,
-                        sm_d,
-                        label=b,
-                        color=colors[b],
-                        linewidth=2.0,
-                        alpha=0.95,
-                        linestyle="--" if is_fail else "-",
-                        zorder=5,
-                    )
-                if b not in legend_handles:
-                    legend_handles[b] = line
-                has_data = True
-            ax.set_title(f"{title} ({prof})", fontsize=10)
-            ax.set_xlabel("Block height (k)")
-            ax.set_ylabel("Flush duration (seconds)")
-            ax.grid(True, alpha=0.3)
-            if not has_data:
-                ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
+        ax = fig.add_subplot(grid[i, 1])
+        has_data = False
+        sizes = []
+        for b in branches:
+            r, is_fail = get_entry(latest, failed, b, prof)
+            if not r:
+                continue
+            fl = load_flushes(base, r["run_id"])
+            if not fl:
+                continue
+            ax.scatter([f[0] / 1000.0 for f in fl], [f[2] for f in fl], color=colors[b], s=18, alpha=0.6,
+                       edgecolors="white", linewidths=0.5, marker="x" if is_fail else "o", zorder=4)
+            sizes.append(f"{b}: {len(fl)} flush{'es' if len(fl) != 1 else ''}, median {np.median([f[1] for f in fl]) / 1e6:.1f}M coins")
+            has_data = True
+        ax.text(0.01, 0.98, "\n".join(sizes), transform=ax.transAxes, ha="left", va="top", fontsize=8)
+        ax.set_title(f"{PROFILE_TITLES.get(prof, prof)}: each flush", fontsize=10)
+        ax.set_xlabel("Block height (k)")
+        ax.set_ylabel("Flush duration (seconds)")
+        ax.set_ylim(0, ax.get_ylim()[1] * 1.25)
+        ax.grid(True, alpha=0.3)
+        if not has_data:
+            ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
 
-    fig.suptitle("On-Disk Chainstate Peak Footprint & Per-Flush Duration Scaling", fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle("On-Disk Chainstate Size & Duration of Each Flush", fontsize=13, fontweight="bold",
+                 y=1 - 0.25 / fig_height)
     ordered_labels = [b for b in branches if b in legend_handles]
     fig.legend(
         [legend_handles[b] for b in ordered_labels],
         ordered_labels,
         loc="upper center",
-        bbox_to_anchor=(0.5, 0.935),
+        bbox_to_anchor=(0.5, 1 - 0.6 / fig_height),
         ncol=min(len(ordered_labels), 8),
         fontsize=8.5,
         frameon=True,
     )
-    fig.tight_layout(rect=[0, 0, 1, 0.87])
+    fig.tight_layout(rect=[0, 0, 1, 1 - 1.1 / fig_height])
     fig.savefig(charts / "07_disk_footprint_and_flushes.png", dpi=160)
     plt.close(fig)
 
@@ -1697,7 +1657,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         ("04_memory_usage.png", "Memory and Page Cache vs Height"),
         ("05_disk_io_cumulative.png", "Cumulative Chainstate Device Reads"),
         ("06_io_and_flushes_summary.png", "Chainstate I/O Volume & Time Spent Flushing"),
-        ("07_disk_footprint_and_flushes.png", "Peak vs Final Chainstate Size & Per-Flush Scaling"),
+        ("07_disk_footprint_and_flushes.png", "Chainstate Size & Duration of Each Flush"),
         ("08_iops_and_pressure.png", "Read I/O Efficiency, Stall Pressure (PSI), & Page-Cache Refaults"),
         ("09_stall_curves_and_cache_density.png", "Live I/O Stall Pressure & In-Memory UTXO Density"),
     ]
