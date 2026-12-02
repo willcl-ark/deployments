@@ -494,19 +494,18 @@ def plot_total_time(charts: Path, branches, latest, failed, colors, times):
 
 def plot_progress_curves(base: Path, charts: Path, branches, latest, failed, colors):
     candidates = [b for b in branches if not is_master(b)]
+    baselines = profile_baselines(latest)
     has_master = 0 < len(candidates) < len(branches) and len(PROFILE_ORDER) <= 3
     if has_master:
         fig, axes_2d = plt.subplots(2, len(PROFILE_ORDER), figsize=(16.5, 9.6), sharex=True, squeeze=False)
-        row_specs = [
-            (list(axes_2d[0]), branches, ""),
-            (list(axes_2d[1]), candidates, " (zoomed, excl. master)"),
-        ]
+        row_specs = [(list(axes_2d[0]), branches, "")]
+        plot_window_speedup(base, list(axes_2d[1]), candidates, latest, failed, colors, baselines)
     else:
         fig, axes = make_profile_subplots(PROFILE_ORDER)
         row_specs = [(axes, branches, "")]
 
     for row_idx, (row_axes, row_branches, title_suffix) in enumerate(row_specs):
-        is_bottom = (row_idx == len(row_specs) - 1)
+        is_bottom = not has_master and row_idx == len(row_specs) - 1
         for ax, p in zip(row_axes, PROFILE_ORDER):
             has_data = False
             for b in row_branches:
@@ -536,10 +535,43 @@ def plot_progress_curves(base: Path, charts: Path, branches, latest, failed, col
             else:
                 ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
 
-    fig.suptitle("Cumulative Connect Time vs Block Height (Top: All Branches; Bottom: Zoomed excl. master)" if has_master else "Cumulative Connect Time vs Block Height", fontsize=13, fontweight="bold")
+    fig.suptitle("Cumulative Connect Time (Top) and Speedup vs Master per 25k Blocks (Bottom)" if has_master else "Cumulative Connect Time vs Block Height", fontsize=13, fontweight="bold")
     fig.tight_layout()
     fig.savefig(charts / "02_progress_curves.png", dpi=160)
     plt.close(fig)
+
+
+def plot_window_speedup(base, axes, candidates, latest, failed, colors, baselines):
+    for ax, p in zip(axes, PROFILE_ORDER):
+        master = latest.get((baselines.get(p, (None, 0))[0], p))
+        master_ms = dict(zip(*load_milestones(base, master["run_id"]))) if master else {}
+        has_data = False
+        for b in candidates:
+            r, is_fail = get_entry(latest, failed, b, p)
+            if not r or not master_ms:
+                continue
+            hs, ts = load_milestones(base, r["run_id"])
+            xs, ys = [], []
+            for j in range(1, len(hs)):
+                lo, hi = hs[j - 1], hs[j]
+                if hi - lo < 1000 or lo not in master_ms or hi not in master_ms or ts[j] <= ts[j - 1]:
+                    continue
+                xs.append((lo + hi) / 2000.0)
+                ys.append((master_ms[hi] - master_ms[lo]) / (ts[j] - ts[j - 1]))
+            if xs:
+                ax.plot(xs, ys, color=colors[b], linewidth=1.8, marker="o", markersize=2.5,
+                        linestyle="--" if is_fail else "-", label=b)
+                has_data = True
+        ax.axhline(1.0, color="#4b5563", linestyle=":", linewidth=1.2)
+        ax.set_title(f"{PROFILE_TITLES.get(p, p)}: speedup per 25k blocks", fontsize=10)
+        ax.set_xlabel("Block height (k)")
+        ax.set_ylabel("Master time / candidate time (x)")
+        ax.set_ylim(bottom=0)
+        ax.grid(True, alpha=0.3)
+        if has_data:
+            ax.legend(fontsize=7.8, loc="upper left")
+        else:
+            ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
 
 
 def plot_interval_throughput(base: Path, charts: Path, branches, latest, failed, colors):
