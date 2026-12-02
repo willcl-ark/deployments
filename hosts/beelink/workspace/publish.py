@@ -1503,6 +1503,34 @@ def load_chart_notes(base: Path):
     return notes
 
 
+def recorded_binary(base, row):
+    try:
+        with (base / "runs" / row["run_id"] / "env.txt").open() as env:
+            env.readline()  # Version banner precedes the sha256sum line.
+            match = re.fullmatch(r"([0-9a-f]{64})  (/[^\n]+)\n?", env.readline())
+    except FileNotFoundError:
+        match = None
+    if match:
+        return match[1], Path(match[2]).name
+    return None, row["branch"]
+
+
+def connect_cell(row, failed, baseline):
+    tag = " <span class='badge fail'>FAIL</span>" if failed else ""
+    if row["connect_s"] == "-":
+        return "—" + tag
+    seconds = float(row["connect_s"])
+    result = f"<strong>{seconds / 60:.2f}m</strong>"
+    branch, reference = baseline
+    if row["branch"] == branch and not failed:
+        tag = " <span class='muted'>(baseline)</span>"
+    if tag or reference <= 0 or seconds <= 0:
+        return f"{result} <span class='muted'>({seconds:.1f}s)</span>{tag}"
+    pct = (seconds / reference - 1) * 100
+    cls = "pos" if pct < 0 else "neg"
+    return f"{result} <span class='{cls}'>({pct:+.1f}%, {reference / seconds:.2f}x)</span>"
+
+
 def write_html_report(base: Path, charts: Path, branches, latest, failed, profile):
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
@@ -1518,106 +1546,40 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
         ("09_stall_curves_and_cache_density.png", "Live I/O Stall Pressure & In-Memory UTXO Density"),
     ]
 
-    result_rows_html = []
-    for p in PROFILE_ORDER:
-        for b in branches:
-            r, is_fail = get_entry(latest, failed, b, p)
-            if not r:
-                continue
-            wall_m = float(r["wall_s"]) / 60.0
-            conn_s = float(r["connect_s"]) if r["connect_s"] != "-" else 0.0
-            conn_m = conn_s / 60.0
-            if is_fail:
-                badge = f"<span class='badge fail'>OOM (rc={html.escape(str(r['rc']))})</span>" if int(r["oom_kills"]) > 0 else f"<span class='badge fail'>FAIL (rc={html.escape(str(r['rc']))})</span>"
-                hs, ts = load_milestones(base, r["run_id"])
-                ms = dict(zip(hs, ts))
-                t300 = f"{ms[300000]:.1f}" if 300000 in ms else "-"
-                t500 = f"{ms[500000]:.1f}" if 500000 in ms else "-"
-                t700 = f"{ms[700000]:.1f}" if 700000 in ms else "-"
-                t900 = f"{ms[900000]:.1f}" if 900000 in ms else "-"
-            else:
-                badge = "<span class='badge ok'>OK</span>"
-                t300, t500, t700, t900 = r["t300k"], r["t500k"], r["t700k"], r["t900k"]
-            samples_for_peak = load_samples(base, r["run_id"])
-            end_cs = int(float(r["chainstate_MiB"]))
-            peak_cs = max((int(s["cs_mb"]) for s in samples_for_peak), default=end_cs)
-            peak_cs = max(peak_cs, end_cs)
-            metrics = [
-                ("Version", r["version"]),
-                ("RAM cap", r["mem_max"]),
-                ("Connect time (s)", r["connect_s"]),
-                ("Time to 300k / 500k / 700k / 900k (s)", " / ".join((t300, t500, t700, t900))),
-                ("Peak anonymous / cgroup memory (GiB)", f"{r['max_anon_GiB']} / {r['max_cg_GiB']}"),
-                ("Chainstate reads / writes (GB)", f"{r['cs_read_GB']} / {r['cs_write_GB']}"),
-                ("Flush count / time (s)", f"{r['flushes']} / {r['flush_s']}"),
-                ("Chainstate end / peak (MiB)", f"{end_cs} / {peak_cs}"),
-            ]
-            metric_items = "".join(
-                f"<div><dt>{name}</dt><dd>{html.escape(value)}</dd></div>"
-                for name, value in metrics
-            )
-            connect_time = f"{conn_m:.2f}m" if r["connect_s"] != "-" else "—"
-            result_rows_html.append(
-                f"<details class='run{' row-fail' if is_fail else ''}'><summary><span class='run-summary'>"
-                f"<span><strong>{html.escape(b)}</strong> {badge}</span>"
-                f"<code>{html.escape(p)}</code>"
-                f"<span>Wall {wall_m:.2f}m</span><span>Connect {connect_time}</span>"
-                f"</span></summary><dl>{metric_items}</dl></details>"
-            )
-
-    speedup_section = ""
+    binary_names = {}
+    binary_cells = {}
     baselines = profile_baselines(latest)
-    if baselines and len(branches) >= 2:
-        present_p = [
-            p for p in PROFILE_ORDER if any(get_entry(latest, failed, b, p)[0] is not None for b in branches)
-        ]
-        if present_p:
-            srows = []
-            for b in branches:
-                tds = [f"<td><strong><code>{html.escape(b)}</code></strong></td>"]
-                for p in present_p:
-                    r, is_fail = get_entry(latest, failed, b, p)
-                    if not r or r["connect_s"] == "-":
-                        tds.append("<td class='num muted'>-</td>")
-                        continue
-                    t = float(r["connect_s"])
-                    tag = " <span class='badge fail'>FAIL</span>" if is_fail else ""
-                    base_branch, tb = baselines.get(p, (None, 0.0))
-                    if b == base_branch:
-                        tag = " <span class='muted'>(baseline)</span>"
-                    if tag or tb <= 0:
-                        tds.append(f"<td class='num'><strong>{t/60.0:.2f}m</strong> <span class='muted'>({t:.1f}s)</span>{tag}</td>")
-                    else:
-                        pct = (t - tb) / tb * 100.0
-                        ratio = tb / t if t > 0 else 0.0
-                        cls = "pos" if pct < 0 else "neg"
-                        tds.append(
-                            f"<td class='num'><strong>{t/60.0:.2f}m</strong> "
-                            f"<span class='{cls}'>({pct:+.1f}%, {ratio:.2f}x)</span></td>"
-                        )
-                srows.append("<tr>" + "".join(tds) + "</tr>")
-            ths = "".join(
-                f"<th class='num'>{html.escape(p)}<br><span class='muted' style='font-weight:400;text-transform:none;letter-spacing:0;'>{html.escape(PROFILE_TITLES.get(p, p))}</span></th>"
-                for p in present_p
-            )
-            speedup_section = f"""
-            <section class="card">
-              <h2>Connect Time Comparison Against Master Within Each Profile</h2>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Branch</th>
-                      {ths}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {"".join(srows)}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-            """
+    for branch in branches:
+        for profile_name in PROFILE_ORDER:
+            row, failed_run = get_entry(latest, failed, branch, profile_name)
+            if row is None:
+                continue
+            digest, name = recorded_binary(base, row)
+            key = digest or ("series", branch)
+            binary_names.setdefault(key, name)
+            cell = binary_cells.setdefault(key, {}).setdefault(profile_name, [])
+            cell.append((branch, connect_cell(row, failed_run, baselines.get(profile_name, (None, 0)))))
+
+    comparison_rows = []
+    for key, cells in binary_cells.items():
+        name = html.escape(binary_names[key])
+        if list(binary_names.values()).count(binary_names[key]) > 1 and isinstance(key, str):
+            name += f" ({key[:12]})"
+        tds = [f"<td><strong><code>{name}</code></strong></td>"]
+        for profile_name in PROFILE_ORDER:
+            entries = cells.get(profile_name, [])
+            values = [f"{html.escape(label)}: {value}" if len(entries) > 1 else value
+                      for label, value in entries]
+            tds.append("<td class='num'>" + ("<br>".join(values) or "—") + "</td>")
+        comparison_rows.append("<tr>" + "".join(tds) + "</tr>")
+    headers = "".join(f"<th class='num'>{html.escape(p)}</th>" for p in PROFILE_ORDER)
+    comparison_table = f"""
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Binary</th>{headers}</tr></thead>
+          <tbody>{"".join(comparison_rows)}</tbody>
+        </table>
+      </div>""" if comparison_rows else "<p class='muted'>Waiting for the first full run.</p>"
 
     auto_items = build_auto_analysis(base, branches, latest, failed)
     auto_blocks = []
@@ -1704,7 +1666,6 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
       --accent: #58a6ff;
       --pos: #3fb950;
       --neg: #f85149;
-      --warn-bg: rgba(248, 81, 73, 0.10);
     }}
     @media (prefers-color-scheme: light) {{
       :root {{
@@ -1717,7 +1678,6 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
         --accent: #0969da;
         --pos: #1a7f37;
         --neg: #cf222e;
-        --warn-bg: rgba(207, 34, 46, 0.08);
       }}
     }}
     * {{ box-sizing: border-box; }}
@@ -1774,31 +1734,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
       margin-left: 5px;
       vertical-align: middle;
     }}
-    .badge.ok {{ background: rgba(63, 185, 80, 0.16); color: var(--pos); }}
     .badge.fail {{ background: rgba(248, 81, 73, 0.18); color: var(--neg); }}
-    .run {{ border-top: 1px solid var(--border); padding: 8px 0; }}
-    .run.row-fail {{ background: var(--warn-bg); }}
-    .run summary {{ cursor: pointer; }}
-    .run-summary {{
-      display: inline-grid;
-      width: calc(100% - 1.5em);
-      grid-template-columns: minmax(0, 1fr) 9em 8em 9em;
-      gap: 2px 12px;
-      vertical-align: top;
-      overflow-wrap: anywhere;
-      font-variant-numeric: tabular-nums;
-    }}
-    .run dl {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr));
-      gap: 12px;
-      margin: 12px 0 4px 1.5em;
-    }}
-    .run dt {{ font-size: 0.85em; color: var(--muted); }}
-    .run dd {{ margin: 0; overflow-wrap: anywhere; }}
-    @media (max-width: 700px) {{
-      .run-summary {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-    }}
     #live-banner {{
       margin-bottom: 16px;
       padding: 11px 16px;
@@ -1981,11 +1917,9 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
 
     <div id="live-banner"></div>
 
-    {speedup_section}
-
     <section class="card">
-      <h2>Runs (Latest per Branch &times; Profile)</h2>
-      {"".join(result_rows_html) or '<p class="muted">Waiting for the first full run.</p>'}
+      <h2>Connect time by binary and cache profile</h2>
+      {comparison_table}
     </section>
 
     <section class="charts-stack">
