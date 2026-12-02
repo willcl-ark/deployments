@@ -96,8 +96,11 @@ node or consistent snapshot, verify the SHA-256 manifest and update
 `/mnt/data/corpus-id` with the source, height, tip and index version.
 
 The Samsung 990 PRO holds `/srv/bench`. Each `runs/<id>/data` gets a fresh
-seed index and chainstate. Successful runs discard the datadir unless
-`KEEP_DATA=1`. `env.txt` records the binary, flags, device mapping and corpus.
+seed index and chainstate. The runner drops the page cache before starting
+bitcoind, so files cached by an earlier run cannot serve reads outside a run's
+memory cap. Never drop it during a run. Successful runs discard the datadir
+unless `KEEP_DATA=1`. `env.txt` records the binary, flags, device mapping and
+corpus.
 Keep `results.tsv` append-only. Record exclusions in `runs/<id>/notes.md`.
 
 Compare `connect_s` (first to final UpdateTip) and `wall_s` (through shutdown).

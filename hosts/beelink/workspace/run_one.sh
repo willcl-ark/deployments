@@ -113,10 +113,16 @@ VER=$("$BIN" -version | head -1)
 VER_SHORT=$(echo "$VER" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]+(-dirty)?' || echo "$VER")
 BIN_SHA=$(sha256sum "$BIN" | awk '{print $1}')
 
+# Files cached by an earlier run are charged to its old cgroup, so they would
+# serve this run's reads without counting against its MemoryMax.
+sync
+/run/wrappers/bin/sudo /run/current-system/sw/bin/sysctl -q vm.drop_caches=3
+
 {
     echo "$VER"
     echo "$BIN_SHA  $BIN"
     echo "branch=$BRANCH profile=$PROFILE storage=$STORAGE dbcache=$DBCACHE mem_max=$MEM_MAX par=$PAR stop=$STOP"
+    echo "page_cache=dropped"
     echo "kernel=$(uname -r)"
     echo "corpus=$(cat /mnt/data/corpus-id)"
     echo "devices (major:minor) chainstate=$CS_MAJMIN blocks=$BLK_MAJMIN"
