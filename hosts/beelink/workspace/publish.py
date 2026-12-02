@@ -261,6 +261,10 @@ def load_cache_density(base: Path, run_id: str):
     return res
 
 
+def with_failure_note(title, failed, mark):
+    return f"{title} ({mark} = OOM/failed)" if failed else title
+
+
 def is_master(branch):
     return branch == "master" or branch.startswith("master-")
 
@@ -441,7 +445,7 @@ def plot_total_time(charts: Path, branches, latest, failed, colors):
         ax1.set_title("Total Wall Time incl. Final Flush (minutes)")
         ax1.grid(axis="y", alpha=0.3)
 
-    fig.suptitle("Reindex-Chainstate Hardware Matrix (Height 0 to 950,000; hatched = OOM/failed)", fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle(with_failure_note("Reindex-Chainstate Connect Time to Height 950,000", failed, "hatched"), fontsize=13, fontweight="bold", y=0.98)
     ordered_labels = [b for b in branches if b in legend_handles]
     fig.legend(
         [legend_handles[b] for b in ordered_labels],
@@ -615,7 +619,7 @@ def plot_memory_usage(base: Path, charts: Path, branches, latest, failed, colors
         if not has_data:
             ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
 
-    fig.suptitle("Anonymous Memory (RSS) vs Block Height (dashed = OOM/failed)", fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle(with_failure_note("Anonymous Memory (RSS) vs Block Height", failed, "dashed"), fontsize=13, fontweight="bold", y=0.98)
     if legend_handles:
         ordered_labels = [b for b in branches if b in legend_handles]
         fig.legend(
@@ -672,7 +676,7 @@ def plot_disk_io_and_pressure(base: Path, charts: Path, branches, latest, failed
             ax.text(0.5, 0.5, "No >0.05 GB reads", ha="center", va="center", transform=ax.transAxes, color="gray")
         ax.grid(True, which="both", alpha=0.25)
 
-    fig.suptitle("Cumulative Chainstate Storage Reads vs Block Height (log scale; dashed = OOM/failed)", fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle(with_failure_note("Cumulative Chainstate Storage Reads vs Block Height, Log Scale", failed, "dashed"), fontsize=13, fontweight="bold", y=0.98)
     if legend_handles:
         ordered_labels = [b for b in branches if b in legend_handles]
         fig.legend(
@@ -768,7 +772,7 @@ def plot_flushes_and_io_summary(charts: Path, branches, latest, failed, colors):
         ax.set_xticklabels(present_profiles, rotation=20, ha="right")
         ax.set_title(title)
 
-    fig.suptitle("Storage I/O Volume & Total Flush Time Across Hardware Matrix (hatched = OOM/failed)", fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle(with_failure_note("Storage I/O Volume & Total Flush Time", failed, "hatched"), fontsize=13, fontweight="bold", y=0.98)
     ordered_labels = [b for b in branches if b in legend_handles]
     fig.legend(
         [legend_handles[b] for b in ordered_labels],
@@ -1669,7 +1673,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Beelink Bitcoin Core Reindex-Chainstate Hardware Matrix (0 &rarr; 950,000)</title>
+  <title>Bitcoin Core Reindex-Chainstate Benchmarks on Beelink (0 &rarr; 950,000)</title>
   <style>
     :root {{
       --bg: #0f1117;
@@ -1916,7 +1920,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
   <div class="wrap">
     <header>
       <div>
-        <h1>Beelink Bitcoin Core Hardware Matrix: <code>-reindex-chainstate</code> (0 &rarr; 950,000)</h1>
+        <h1>Bitcoin Core <code>-reindex-chainstate</code> benchmarks on Beelink (0 &rarr; 950,000)</h1>
       </div>
       <div class="meta">
         <span class="pill">Profiles: <strong>{len(PROFILE_ORDER)}</strong></span>
@@ -2009,8 +2013,10 @@ def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
     profiles = {r["profile"]: r for r in (*latest.values(), *failed.values())}
     PROFILE_ORDER[:] = sorted(profiles, key=lambda name: -int(profiles[name]["dbcache"]))
     PROFILE_TITLES.clear()
+    one_storage = len({row["storage"] for row in profiles.values()}) == 1
     for name, row in profiles.items():
-        PROFILE_TITLES[name] = f'{row["storage"].upper()} | dbcache={row["dbcache"]} MiB'
+        storage = "" if one_storage else f'{row["storage"].upper()} | '
+        PROFILE_TITLES[name] = f'{storage}dbcache={row["dbcache"]} MiB'
     output.mkdir(parents=True, exist_ok=True)
     # Finish the report before exposing it, with the HTML replaced last.
     with TemporaryDirectory(dir=output) as temp:
