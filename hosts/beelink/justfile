@@ -1,16 +1,16 @@
-# Queue a Bitcoin Core commit on Beelink.
-queue label revision repo="https://github.com/bitcoin/bitcoin":
-    ssh -F "$HOME/.ssh/config" will@beelink {{ quote("bench-queue submit " + quote(label) + " " + quote(revision) + " --repo " + quote(repo)) }}
+# Queue a Bitcoin Core commit on Beelink for every profile, or the listed ones.
+queue label revision repo="https://github.com/bitcoin/bitcoin" profiles="":
+    ssh -F "$HOME/.ssh/config" will@beelink {{ quote("bench-queue submit " + quote(label) + " " + quote(revision) + " --repo " + quote(repo) + " --profiles " + quote(profiles)) }}
 
 # Queue the checked-out commit from a workstation repository.
-queue-local label checkout:
+queue-local label checkout profiles="":
     #!/usr/bin/env bash
     set -euo pipefail
     checkout={{ quote(absolute_path(checkout)) }}
     revision=$(git -C "$checkout" rev-parse --verify 'HEAD^{commit}')
     ssh -F "$HOME/.ssh/config" will@beelink 'umask 077 && git init --quiet --bare /srv/bench/local.git'
     git -C "$checkout" -c core.sshCommand='ssh -F "$HOME/.ssh/config"' push --no-follow-tags will@beelink:/srv/bench/local.git "$revision:refs/heads/bench/$revision"
-    just queue {{ quote(label) }} "$revision" /srv/bench/local.git
+    just queue {{ quote(label) }} "$revision" /srv/bench/local.git {{ quote(profiles) }}
 
 # Show queued and recent jobs, plus the currently measured run.
 status:

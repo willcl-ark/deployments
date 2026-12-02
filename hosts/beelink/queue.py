@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -21,19 +22,21 @@ def work(db):
         db.execute("UPDATE jobs SET state = 'interrupted' WHERE state = 'running'")
         while True:
             job = db.execute(
-                "SELECT id, label, revision, repo FROM jobs "
+                "SELECT id, label, revision, repo, profiles FROM jobs "
                 "WHERE state = 'queued' ORDER BY id LIMIT 1"
             ).fetchone()
             if job is None:
                 time.sleep(2)
                 continue
 
-            job_id, label, revision, repo = job
+            job_id, label, revision, repo, profiles = job
             db.execute("UPDATE jobs SET state = 'running' WHERE id = ?", (job_id,))
-            print(f"Starting job {job_id} {label} at {revision}", flush=True)
+            print(f"Starting job {job_id} {label} at {revision} for {profiles or 'all profiles'}", flush=True)
+            # run_matrix.sh runs every profile when PROFILES is empty.
             result = subprocess.run(
                 [WORKSPACE / "build-and-run.sh", label, revision, repo],
                 cwd=WORKSPACE, pass_fds=(lock.fileno(),), check=False,
+                env={**os.environ, "PROFILES": profiles},
             )
             state = "done" if result.returncode == 0 else "failed"
             db.execute(
@@ -50,6 +53,7 @@ def main():
     submit.add_argument("label")
     submit.add_argument("revision")
     submit.add_argument("--repo", default="https://github.com/bitcoin/bitcoin")
+    submit.add_argument("--profiles", default="", help="space-separated profiles to run; default all")
     commands.add_parser("status")
     commands.add_parser("work")
     args = parser.parse_args()
@@ -63,26 +67,32 @@ def main():
             url.scheme != "https" or not url.hostname or url.username or url.password
         ):
             parser.error("Use an HTTPS repository URL without credentials or /srv/bench/local.git.")
+        with (WORKSPACE / "profiles.tsv").open() as f:
+            known = {line.split("\t")[0] for line in f if not line.startswith(("profile\t", "#"))}
+        if unknown := set(args.profiles.split()) - known:
+            parser.error(f"Unknown profiles {' '.join(sorted(unknown))}; profiles.tsv has {' '.join(sorted(known))}.")
 
     # Each queue transition is a single committed statement. A crashed job
     # has an unknown outcome and is left for the operator to resubmit.
     db = sqlite3.connect(WORKSPACE / "queue.sqlite", isolation_level=None)
     db.execute(
         "CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY, label TEXT NOT NULL, "
-        "revision TEXT NOT NULL, repo TEXT NOT NULL, state TEXT NOT NULL, exit_code INTEGER)"
+        "revision TEXT NOT NULL, repo TEXT NOT NULL, state TEXT NOT NULL, exit_code INTEGER, "
+        "profiles TEXT NOT NULL)"
     )
     if args.command == "submit":
         row = db.execute(
-            "INSERT INTO jobs(label, revision, repo, state) VALUES (?, ?, ?, 'queued')",
-            (args.label, args.revision.lower(), args.repo),
+            "INSERT INTO jobs(label, revision, repo, state, profiles) VALUES (?, ?, ?, 'queued', ?)",
+            (args.label, args.revision.lower(), args.repo, " ".join(args.profiles.split())),
         )
         print(f"Queued job {row.lastrowid} {args.label} at {args.revision.lower()}")
     elif args.command == "status":
-        print("ID\tSTATE\tEXIT\tLABEL\tREVISION\tREPO")
-        for job_id, state, code, label, revision, repo in db.execute(
-            "SELECT id, state, exit_code, label, revision, repo FROM jobs ORDER BY id"
+        print("ID\tSTATE\tEXIT\tLABEL\tREVISION\tREPO\tPROFILES")
+        for job_id, state, code, label, revision, repo, profiles in db.execute(
+            "SELECT id, state, exit_code, label, revision, repo, profiles FROM jobs ORDER BY id"
         ):
-            print(job_id, state, code if code is not None else "-", label, revision, repo, sep="\t")
+            print(job_id, state, code if code is not None else "-", label, revision, repo,
+                  profiles or "all", sep="\t")
     else:
         work(db)
 
