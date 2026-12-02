@@ -323,7 +323,15 @@ def get_entry(latest, failed, b, p):
     return None, False
 
 
-def plot_total_time(charts: Path, branches, latest, failed, colors):
+def run_times(successes, series):
+    """Return every successful connect time per (series, profile), for repeat ranges."""
+    times = {}
+    for row in successes:
+        times.setdefault((series[row["run_id"]], row["profile"]), []).append(float(row["connect_s"]) / 60.0)
+    return times
+
+
+def plot_total_time(charts: Path, branches, latest, failed, colors, times):
     present_profiles = [
         p for p in PROFILE_ORDER if any((b, p) in latest or (b, p) in failed for b in branches)
     ]
@@ -349,13 +357,22 @@ def plot_total_time(charts: Path, branches, latest, failed, colors):
         offset = (i - (len(branches) - 1) / 2.0) * width
         bars = ax0.bar(x + offset, vals, width * 0.92, label=b, color=colors[b], alpha=0.9)
         legend_handles[b] = bars[0]
-        for bar, v, is_fail in zip(bars, vals, fails):
+        for bar, p in zip(bars, present_profiles):
+            repeat = times.get((b, p), [])
+            if len(repeat) > 1:
+                mid = bar.get_x() + bar.get_width() / 2.0
+                ax0.vlines(mid, min(repeat), max(repeat), color="#111111", linewidth=1.2, zorder=5)
+                ax0.hlines([min(repeat), max(repeat)], mid - bar.get_width() / 6, mid + bar.get_width() / 6, color="#111111", linewidth=1.2, zorder=5)
+        for bar, v, is_fail, p in zip(bars, vals, fails, present_profiles):
             if is_fail and v > 0:
                 bar.set_hatch("//")
                 bar.set_alpha(0.55)
                 bar.set_edgecolor("#111111")
             if v > 0:
                 tag = f"{v:.1f}m (failed)" if (is_fail and narrow) else (f"{v:.1f}m\n(failed)" if is_fail else f"{v:.1f}m")
+                repeat = times.get((b, p), [])
+                if len(repeat) > 1:
+                    tag += f" (n={len(repeat)})"
                 ax0.annotate(
                     tag,
                     xy=(bar.get_x() + bar.get_width() / 2.0, v),
@@ -376,24 +393,37 @@ def plot_total_time(charts: Path, branches, latest, failed, colors):
     # Panel 2: Speedup vs master (higher is faster), or wall time if master is absent
     ax1 = axes[1]
     if baselines:
-        for i, b in enumerate(branches):
-            vals, fails = [], []
+        def best(branch):
+            done = [(float(r["connect_s"]), p) for (b, p), r in latest.items() if b == branch and r["connect_s"] != "-"]
+            return min(done, default=(0.0, None))
+
+        master_best = min((best(b) for b in branches if is_master(b) and best(b)[1]), default=(0.0, None))
+        candidates = [b for b in branches if not is_master(b)]
+        x_speed = np.arange(len(present_profiles) + 1)
+        speed_width = 0.84 / max(1, len(candidates))
+        for i, b in enumerate(candidates):
+            vals, fails, notes = [], [], []
             for p in present_profiles:
                 r, is_fail = get_entry(latest, failed, b, p)
                 _, tb = baselines.get(p, (None, 0.0))
                 t = float(r["connect_s"]) if r and r["connect_s"] != "-" else 0.0
                 vals.append(tb / t if not is_fail and tb > 0 and t > 0 else 0.0)
                 fails.append(is_fail)
-            offset = (i - (len(branches) - 1) / 2.0) * width
-            bars = ax1.bar(x + offset, vals, width * 0.92, label=b, color=colors[b], alpha=0.9)
-            for bar, v, is_fail in zip(bars, vals, fails):
+                notes.append("")
+            t, p = best(b)
+            vals.append(master_best[0] / t if t > 0 and master_best[0] > 0 else 0.0)
+            fails.append(False)
+            notes.append(f"\n({p})" if p else "")
+            offset = (i - (len(candidates) - 1) / 2.0) * speed_width
+            bars = ax1.bar(x_speed + offset, vals, speed_width * 0.92, label=b, color=colors[b], alpha=0.9)
+            for bar, v, is_fail, note in zip(bars, vals, fails, notes):
                 if is_fail and v > 0:
                     bar.set_hatch("//")
                     bar.set_alpha(0.55)
                     bar.set_edgecolor("#111111")
                 if v > 0:
                     vstr = f"{v:.1f}x" if v >= 10.0 else f"{v:.2f}x"
-                    tag = f"{vstr} (failed)" if is_fail else vstr
+                    tag = f"{vstr} (failed)" if is_fail else vstr + note
                     ax1.annotate(
                         tag,
                         xy=(bar.get_x() + bar.get_width() / 2.0, v),
@@ -405,11 +435,12 @@ def plot_total_time(charts: Path, branches, latest, failed, colors):
                         rotation=90 if narrow else 0,
                     )
         ax1.axhline(1.0, color="#4b5563", linestyle=":", linewidth=1.2)
-        ax1.margins(y=0.26 if narrow else 0.14)
-        ax1.set_xticks(x)
-        ax1.set_xticklabels(present_profiles, rotation=20, ha="right")
+        ax1.axvline(len(present_profiles) - 0.5, color="#9ca3af", linewidth=1.0)
+        ax1.margins(y=0.26 if narrow else 0.18)
+        ax1.set_xticks(x_speed)
+        ax1.set_xticklabels(present_profiles + [f"fastest of each\n(master: {master_best[1]})"], rotation=20, ha="right")
         ax1.set_ylabel("Speedup vs master (higher is faster)")
-        ax1.set_title("Connect Speedup vs Master at the Same Cache Size (x)")
+        ax1.set_title("Connect Speedup vs Master (dotted line = master)")
         ax1.grid(axis="y", alpha=0.3)
     else:
         for i, b in enumerate(branches):
@@ -2072,7 +2103,7 @@ def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
         charts = Path(temp)
         if branches:
             colors = branch_colors(branches)
-            plot_total_time(charts, branches, latest, failed, colors)
+            plot_total_time(charts, branches, latest, failed, colors, run_times(successes, series))
             plot_progress_curves(base, charts, branches, latest, failed, colors)
             plot_interval_throughput(base, charts, branches, latest, failed, colors)
             plot_memory_usage(base, charts, branches, latest, failed, colors)
