@@ -764,7 +764,6 @@ def plot_disk_io_and_pressure(base: Path, charts: Path, branches, latest, failed
     legend_handles = {}
     for ax, p in zip(axes, PROFILE_ORDER):
         has_data = False
-        max_r = 0.0
         for b in branches:
             r, is_fail = get_entry(latest, failed, b, p)
             if not r:
@@ -772,12 +771,10 @@ def plot_disk_io_and_pressure(base: Path, charts: Path, branches, latest, failed
             samples = load_samples(base, r["run_id"])
             if not samples:
                 continue
-            pts = [(s["h"] / 1000.0, s["cs_r_gb"]) for s in samples if s["cs_r_gb"] >= 0.05]
-            if not pts:
-                continue
-            xs = [pt[0] for pt in pts]
-            ys = [pt[1] for pt in pts]
-            max_r = max(max_r, max(ys))
+            xs = [s["h"] / 1000.0 for s in samples]
+            ys = [s["cs_r_gb"] for s in samples]
+            ax.annotate(f"{ys[-1]:.1f} GB" if ys[-1] < 100 else f"{ys[-1]:.0f} GB", xy=(xs[-1], ys[-1]),
+                        xytext=(-4, 4), textcoords="offset points", ha="right", va="bottom", fontsize=8)
             (line,) = ax.plot(
                 xs,
                 ys,
@@ -791,15 +788,13 @@ def plot_disk_io_and_pressure(base: Path, charts: Path, branches, latest, failed
             has_data = True
         ax.set_title(PROFILE_TITLES.get(p, p), fontsize=10)
         ax.set_xlabel("Block height (k)")
-        ax.set_ylabel("Cumulative Chainstate Reads (GB, log)")
-        ax.set_yscale("log")
-        if has_data:
-            ax.set_ylim(0.2, max(10.0, max_r * 1.8))
-        else:
-            ax.text(0.5, 0.5, "No >0.05 GB reads", ha="center", va="center", transform=ax.transAxes, color="gray")
-        ax.grid(True, which="both", alpha=0.25)
+        ax.set_ylabel("Cumulative chainstate reads (GB)")
+        ax.set_ylim(bottom=0)
+        if not has_data:
+            ax.text(0.5, 0.5, "Pending", ha="center", va="center", transform=ax.transAxes, color="gray")
+        ax.grid(True, alpha=0.3)
 
-    fig.suptitle(with_failure_note("Cumulative Chainstate Storage Reads vs Block Height, Log Scale", failed, "dashed"), fontsize=13, fontweight="bold", y=0.98)
+    fig.suptitle(with_failure_note("Cumulative Chainstate Device Reads vs Block Height", failed, "dashed"), fontsize=13, fontweight="bold", y=0.98)
     if legend_handles:
         ordered_labels = [b for b in branches if b in legend_handles]
         fig.legend(
@@ -1692,7 +1687,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         ("02_progress_curves.png", "Cumulative Connect Time vs Height (All + Zoomed)"),
         ("03_block_rate_by_height.png", "Inputs per Second (25k-Block Windows)"),
         ("04_memory_usage.png", "Memory and Page Cache vs Height"),
-        ("05_disk_io_cumulative.png", "Cumulative Chainstate Device Reads (log scale)"),
+        ("05_disk_io_cumulative.png", "Cumulative Chainstate Device Reads"),
         ("06_io_and_flushes_summary.png", "Storage I/O Volume & Total Flush Time"),
         ("07_disk_footprint_and_flushes.png", "Peak vs Final Chainstate Size & Per-Flush Scaling"),
         ("08_iops_and_pressure.png", "Read I/O Efficiency, Stall Pressure (PSI), & Page-Cache Refaults"),
