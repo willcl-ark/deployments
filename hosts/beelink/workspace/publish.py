@@ -4,6 +4,7 @@
 import csv
 import datetime
 import gzip
+import hashlib
 import html
 import json
 from tempfile import TemporaryDirectory
@@ -261,17 +262,28 @@ def make_profile_subplots(profiles):
 
 
 def branch_colors(branches):
-    out = {}
-    extra_idx = 0
-    for b in branches:
-        if b == "master" or b.startswith("master-"):
-            out[b] = "#4b5563"
-        elif b == "pr201" or b.startswith("pr201-"):
-            out[b] = "#d62728"
+    colors = {}
+    used = set()
+    palette = iter(PALETTE)
+    for branch in branches:
+        if branch.startswith("master-") or branch == "master":
+            color = "#4b5563"
+        elif branch.startswith("pr201-") or branch == "pr201":
+            color = "#d62728"
         else:
-            out[b] = PALETTE[extra_idx % len(PALETTE)]
-            extra_idx += 1
-    return out
+            color = None
+        if color is None or color in used:
+            color = next(palette, None)
+        if color is None:
+            # More series than palette entries. Probe RGB values on collision.
+            rgb = int.from_bytes(hashlib.sha256(branch.encode()).digest()[:3], "big")
+            color = f"#{rgb:06x}"
+            while color in used or color in ("#4b5563", "#d62728"):
+                rgb = (rgb + 1) % (1 << 24)
+                color = f"#{rgb:06x}"
+        colors[branch] = color
+        used.add(color)
+    return colors
 
 
 def get_entry(latest, failed, b, p):
