@@ -1534,6 +1534,17 @@ def recorded_binary(base, row):
     return None, row["branch"]
 
 
+def run_flags(base, row):
+    """Return the recorded bitcoind arguments except per-run paths and dbcache."""
+    try:
+        env = (base / "runs" / row["run_id"] / "env.txt").read_text()
+    except FileNotFoundError:
+        return []
+    match = re.search(r"^args=(.*)$", env, re.M)
+    per_run = ("-datadir=", "-blocksdir=", "-debuglogfile=", "-dbcache=")
+    return [arg for arg in (match[1].split() if match else []) if not arg.startswith(per_run)]
+
+
 def connect_cell(row, failed, baseline):
     tag = " <span class='badge fail'>FAIL</span>" if failed else ""
     if row["connect_s"] == "-":
@@ -1550,7 +1561,7 @@ def connect_cell(row, failed, baseline):
     return f"{result} <span class='{cls}'>({pct:+.1f}%, {reference / seconds:.2f}x)</span>"
 
 
-def write_html_report(base: Path, charts: Path, branches, latest, failed, profile):
+def write_html_report(base: Path, charts: Path, branches, latest, failed, successes):
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     chart_cards = [
@@ -1565,33 +1576,70 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
         ("09_stall_curves_and_cache_density.png", "Live I/O Stall Pressure & In-Memory UTXO Density"),
     ]
 
+    def binary_key(row):
+        digest, name = recorded_binary(base, row)
+        return digest or ("series", row["branch"]), name
+
+    repeats = {}
+    for row in successes:
+        key, _ = binary_key(row)
+        repeats.setdefault((key, row["profile"]), []).append(float(row["connect_s"]))
+
     binary_names = {}
     binary_cells = {}
+    binary_flags = {}
+    binary_best = {}
+    all_flags = []
     baselines = profile_baselines(latest)
     for branch in branches:
         for profile_name in PROFILE_ORDER:
             row, failed_run = get_entry(latest, failed, branch, profile_name)
             if row is None:
                 continue
-            digest, name = recorded_binary(base, row)
-            key = digest or ("series", branch)
+            key, name = binary_key(row)
             binary_names.setdefault(key, name)
+            flags = run_flags(base, row)
+            all_flags.append(flags)
+            binary_flags.setdefault(key, set()).update(flags)
             cell = binary_cells.setdefault(key, {}).setdefault(profile_name, [])
             cell.append((branch, connect_cell(row, failed_run, baselines.get(profile_name, (None, 0)))))
+            if not failed_run and row["connect_s"] != "-":
+                seconds = float(row["connect_s"])
+                if key not in binary_best or seconds < binary_best[key][0]:
+                    binary_best[key] = (seconds, profile_name, is_master(branch))
+
+    common_flags = [arg for arg in (all_flags[0] if all_flags else []) if all(arg in flags for flags in all_flags)]
+    master_best = min((best for best in binary_best.values() if best[2]), default=None)
+
+    def best_cell(key):
+        if key not in binary_best:
+            return "—"
+        seconds, profile_name, master = binary_best[key]
+        result = f"<strong>{seconds / 60:.2f}m</strong> <span class='muted'>{html.escape(profile_name)}</span>"
+        if master or master_best is None:
+            return result + (" <span class='muted'>(baseline)</span>" if master else "")
+        return result + f" <span class='pos'>({master_best[0] / seconds:.2f}x)</span>"
 
     comparison_rows = []
     for key, cells in binary_cells.items():
         name = html.escape(binary_names[key])
         if list(binary_names.values()).count(binary_names[key]) > 1 and isinstance(key, str):
             name += f" ({key[:12]})"
-        tds = [f"<td><strong><code>{name}</code></strong></td>"]
+        extra = " ".join(arg for arg in sorted(binary_flags[key]) if arg not in common_flags)
+        extra_html = f"<br><span class='muted'><code>{html.escape(extra)}</code></span>" if extra else ""
+        tds = [f"<td><strong><code>{name}</code></strong>{extra_html}</td>"]
         for profile_name in PROFILE_ORDER:
             entries = cells.get(profile_name, [])
             values = [f"{html.escape(label)}: {value}" if len(entries) > 1 else value
                       for label, value in entries]
+            times = repeats.get((key, profile_name), [])
+            if len(times) > 1:
+                values.append(f"<span class='muted'>n={len(times)}, {min(times):.0f}–{max(times):.0f}s</span>")
             tds.append("<td class='num'>" + ("<br>".join(values) or "—") + "</td>")
+        tds.append(f"<td class='num'>{best_cell(key)}</td>")
         comparison_rows.append("<tr>" + "".join(tds) + "</tr>")
     headers = "".join(f"<th class='num'>{html.escape(p)}</th>" for p in PROFILE_ORDER)
+    headers += "<th class='num'>Best cache profile</th>"
     comparison_table = f"""
       <div class="table-wrap">
         <table>
@@ -1939,6 +1987,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
     <section class="card">
       <h2>Connect time by binary and cache profile</h2>
       {comparison_table}
+      <p class="muted">Speedups compare against master at the same cache size. The last column compares each binary at its fastest cache size with master at its fastest. Cells with repeats show the latest run, the run count and the range.</p>
     </section>
 
     <section class="charts-stack">
@@ -1949,7 +1998,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, profil
 
     <footer>
       Beelink · AMD Ryzen AI 9 HX 470 · 32 GiB installed · blocks on Crucial 1 TB · chainstate on Samsung 990 PRO 2 TB.
-      Default run options: <code>-dbcache={int(profile["dbcache"])} -par={int(profile["par"])} -stopatheight={int(profile["stop_height"])}</code>.
+      Options shared by every run: <code>{html.escape(" ".join(common_flags))}</code>. Each profile sets <code>-dbcache</code>; extra options appear under each binary.
     </footer>
   </div>
   <script>
@@ -2033,7 +2082,7 @@ def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
             plot_iops_and_pressure(base, charts, branches, latest, failed, colors)
             plot_stall_curves_and_cache_density(base, charts, branches, latest, failed, colors)
         write_markdown_summary(charts, branches, latest, failed)
-        write_html_report(base, charts, *index_runs(successes, failures), profile)
+        write_html_report(base, charts, *index_runs(successes, failures), successes)
         for asset in sorted(charts.iterdir(), key=lambda path: path.name == "index.html"):
             asset.chmod(0o644)
             asset.replace(output / asset.name)
