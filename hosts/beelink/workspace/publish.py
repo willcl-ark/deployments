@@ -291,7 +291,7 @@ def load_log_stats(base: Path, run_id: str):
     height = 0
     with gzip.open(log_gz, "rt", errors="ignore") as f:
         for line in f:
-            window = str(height // LOG_WINDOW)
+            window = str(max(height - 1, 0) // LOG_WINDOW)
             if "[bench]" in line:
                 m = bench_re.search(line)
                 if not m:
