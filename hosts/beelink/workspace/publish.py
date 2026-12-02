@@ -131,6 +131,7 @@ def load_samples(base: Path, run_id: str):
                     "cs_rios": float(r.get("cs_rios", 0) or 0),
                     "cs_wios": float(r.get("cs_wios", 0) or 0),
                     "blk_r_gb": float(r["blk_rbytes"]) / 1e9,
+                    "dirty_gb": float(r["file_dirty_B"]) / 1073741824.0,
                     "majflt": float(r["pgmajfault"]),
                     "refault": float(r.get("refault_file", 0) or 0),
                     "psi_io": float(r["psi_io_full"]),
@@ -1436,6 +1437,69 @@ def plot_stage_breakdown(base: Path, charts: Path, branches, latest, failed, sto
     plt.close(fig)
 
 
+def plot_height_rows(base: Path, charts: Path, branches, latest, failed, colors, fname, title, rows):
+    """Plot one row per metric and one column per profile against block height.
+
+    Each row is (label, series) where series(base, run_id) returns (heights, values).
+    """
+    fig_height = 3.4 * len(rows) + 1.6
+    fig, axes = plt.subplots(len(rows), len(PROFILE_ORDER), figsize=(5.5 * len(PROFILE_ORDER), fig_height),
+                             sharex=True, squeeze=False)
+    legend_handles = {}
+    for row_axes, (label, series) in zip(axes, rows):
+        for ax, p in zip(row_axes, PROFILE_ORDER):
+            for b in branches:
+                r, is_fail = get_entry(latest, failed, b, p)
+                xs, ys = series(base, r["run_id"]) if r else ([], [])
+                if xs:
+                    (line,) = ax.plot([x / 1000.0 for x in xs], ys, color=colors[b], linewidth=1.5,
+                                      linestyle="--" if is_fail else "-")
+                    legend_handles.setdefault(b, line)
+            ax.set_title(f"{PROFILE_TITLES.get(p, p)}: {label}", fontsize=10)
+            ax.set_ylim(bottom=0)
+            ax.grid(True, alpha=0.3)
+    for ax in axes[-1]:
+        ax.set_xlabel("Block height (k)")
+    ordered_labels = [b for b in branches if b in legend_handles]
+    fig.legend([legend_handles[b] for b in ordered_labels], ordered_labels, loc="upper center",
+               bbox_to_anchor=(0.5, 1 - 0.55 / fig_height), ncol=min(len(ordered_labels), 8), fontsize=8.5,
+               frameon=True)
+    fig.suptitle(with_failure_note(title, failed, "dashed"), fontsize=13, fontweight="bold", y=1 - 0.2 / fig_height)
+    fig.tight_layout(rect=[0, 0, 1, 1 - 1.1 / fig_height])
+    fig.savefig(charts / fname, dpi=160)
+    plt.close(fig)
+
+
+def log_window_series(stop_height, *keys, scale=1.0):
+    """Sum log counters per window, folding blocks connected past the stop height into the last window."""
+    def series(base, run_id):
+        stats = load_log_stats(base, run_id)
+        if not stats:
+            return [], []
+        count = -(-stop_height // stats["window"])
+        values = [0.0] * count
+        for key in keys:
+            for window, value in stats[key].items():
+                values[min(int(window), count - 1)] += value * scale
+        return [(w + 0.5) * stats["window"] for w in range(count)], values
+    return series
+
+
+def sample_series(value, rate=False, smooth=6):
+    """Return a sampled value, or its rate per second, as a rolling mean over samples."""
+    def series(base, run_id):
+        samples = load_samples(base, run_id)
+        if rate:
+            pairs = [(s["h"], (value(s) - value(prev)) / (s["t"] - prev["t"]))
+                     for prev, s in zip(samples, samples[1:]) if s["t"] > prev["t"]]
+        else:
+            pairs = [(s["h"], value(s)) for s in samples]
+        ys = [v for _, v in pairs]
+        smoothed = [sum(ys[max(0, i - smooth + 1):i + 1]) / len(ys[max(0, i - smooth + 1):i + 1]) for i in range(len(ys))]
+        return [h for h, _ in pairs], smoothed
+    return series
+
+
 def build_auto_analysis(base: Path, branches, latest, failed):
     """Generate automatic per-profile observations from completed and failed runs."""
     items = []
@@ -1743,6 +1807,8 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         ("08_iops_and_pressure.png", "Read I/O Efficiency, Stall Time (PSI), & Page-Cache Refaults"),
         ("09_stall_curves_and_cache_density.png", "I/O Stall Time Over Height & In-Memory UTXO Density"),
         ("10_stage_breakdown.png", "Where Block Connection Time Goes"),
+        ("11_leveldb_write_path.png", "LevelDB Write Stalls & Compaction"),
+        ("12_storage_activity.png", "Block Reads, Writeback & Chainstate Size"),
     ]
 
     def binary_key(row):
@@ -2250,7 +2316,19 @@ def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
             plot_disk_footprint_and_flushes(base, charts, branches, latest, failed, colors)
             plot_iops_and_pressure(base, charts, branches, latest, failed, colors)
             plot_stall_curves_and_cache_density(base, charts, branches, latest, failed, colors)
-            plot_stage_breakdown(base, charts, branches, latest, failed, int(profile["stop_height"]))
+            stop = int(profile["stop_height"])
+            plot_stage_breakdown(base, charts, branches, latest, failed, stop)
+            plot_height_rows(base, charts, branches, latest, failed, colors, "11_leveldb_write_path.png",
+                             "LevelDB Write Stalls & Compaction per 25k Blocks", [
+                                 ("write stalls (L0 + memtable waits)", log_window_series(stop, "l0_stalls", "memtable_stalls")),
+                                 ("compaction output (GB)", log_window_series(stop, "compacted_bytes", scale=1e-9)),
+                             ])
+            plot_height_rows(base, charts, branches, latest, failed, colors, "12_storage_activity.png",
+                             "Block Reads, Writeback & Chainstate Size vs Height (30s rolling means)", [
+                                 ("block device reads (GB/s)", sample_series(lambda s: s["blk_r_gb"], rate=True)),
+                                 ("dirty page cache (GiB)", sample_series(lambda s: s["dirty_gb"])),
+                                 ("chainstate on disk (GiB)", sample_series(lambda s: s["cs_mb"] / 1024.0, smooth=1)),
+                             ])
         write_markdown_summary(charts, branches, latest, failed)
         write_html_report(base, charts, *index_runs(successes, failures), successes)
         for asset in sorted(charts.iterdir(), key=lambda path: path.name == "index.html"):
