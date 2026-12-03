@@ -1,4 +1,4 @@
-profile	storage	dbcache	mem_max	par	stop_height
-ssd-24000	ssd	24000	none	16	950000
-ssd-4000	ssd	4000	8G	16	950000
-ssd-450	ssd	450	4G	16	950000
+profile	storage	dbcache	mem_max	cpus	par	stop_height
+ssd-24000	ssd	24000	none	all	16	950000
+ssd-4000	ssd	4000	8G	all	16	950000
+ssd-450	ssd	450	4G	all	16	950000

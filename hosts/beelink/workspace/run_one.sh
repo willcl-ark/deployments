@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: run_one.sh <branch_label> <bitcoind_bin> <storage: ssd> <dbcache_MiB> [mem_max: none|4G|8G|...] [par: 16] [stop_height: 950000]
+# Usage: run_one.sh <branch_label> <bitcoind_bin> <storage: ssd> <dbcache_MiB> [mem_max: none|4G|8G|...] [cpus: all|0-3|...] [par: 16] [stop_height: 950000]
 # Optional env vars:
 #   EXTRA_ARGS="..."   Extra bitcoind arguments appended to the command
 #   SKIP_PLOT=1        Skip regenerating charts after this run
@@ -22,15 +22,16 @@ BIN=$(realpath "$2")
 STORAGE=$3
 DBCACHE=$4
 MEM_MAX=${5:-none}
-PAR=${6:-16}
-STOP=${7:-950000}
+CPUS=${6:-all}
+PAR=${7:-16}
+STOP=${8:-950000}
 EXTRA_ARGS=${EXTRA_ARGS:-}
 SMOKE=${SMOKE:-0}
 SKIP_PLOT=${SKIP_PLOT:-0}
 KEEP_DATA=${KEEP_DATA:-0}
 
 [[ "$BRANCH" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Invalid series label" >&2; exit 1; }
-[[ "$STORAGE" == ssd && "$DBCACHE" =~ ^[1-9][0-9]*$ && "$PAR" =~ ^[1-9][0-9]*$ && "$STOP" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid storage, dbcache, threads or height" >&2; exit 1; }
+[[ "$STORAGE" == ssd && "$DBCACHE" =~ ^[1-9][0-9]*$ && "$CPUS" =~ ^(all|[0-9][0-9,-]*)$ && "$PAR" =~ ^[1-9][0-9]*$ && "$STOP" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid storage, dbcache, CPUs, threads or height" >&2; exit 1; }
 mountpoint -q /mnt/data || { echo "Missing benchmark input disk" >&2; exit 1; }
 
 # Linux reports block I/O against the whole device on these plain NVMe partitions.
@@ -121,7 +122,7 @@ sync
 {
     echo "$VER"
     echo "$BIN_SHA  $BIN"
-    echo "branch=$BRANCH profile=$PROFILE storage=$STORAGE dbcache=$DBCACHE mem_max=$MEM_MAX par=$PAR stop=$STOP"
+    echo "branch=$BRANCH profile=$PROFILE storage=$STORAGE dbcache=$DBCACHE mem_max=$MEM_MAX cpus=$CPUS par=$PAR stop=$STOP"
     echo "page_cache=dropped"
     echo "kernel=$(uname -r)"
     echo "corpus=$(cat /mnt/data/corpus-id)"
@@ -143,6 +144,9 @@ if [[ ${BENCH_QUEUE_JOB:-0} == 1 ]]; then
 fi
 if [ "$MEM_MAX" != "none" ]; then
     SD_ARGS+=(-p "MemoryMax=$MEM_MAX" -p MemorySwapMax=0)
+fi
+if [ "$CPUS" != "all" ]; then
+    SD_ARGS+=(-p "AllowedCPUs=$CPUS")
 fi
 
 echo "[$(date -u +%H:%M:%SZ)] Starting $RUN_ID (bin=$VER_SHORT storage=$STORAGE dbcache=$DBCACHE mem_max=$MEM_MAX stop=$STOP)"

@@ -67,22 +67,23 @@ ssh will@beelink 'cd /srv/bench && nix develop ./profiles/bix-clang-eef14ae --co
 Each queued job rebuilds mainnet chainstate offline from genesis to height
 950,000 once for every profile in `profiles.tsv`, all with `-par=16` and no swap:
 `ssd-24000` (`-dbcache=24000`, uncapped memory), `ssd-4000` (`-dbcache=4000`,
-8G `MemoryMax`) and `ssd-450` (`-dbcache=450`, 4G `MemoryMax`). Profile names
-omit the cap, so remove uncapped runs from a capped profile rather than mixing
+8G `MemoryMax`) and `ssd-450` (`-dbcache=450`, 4G `MemoryMax`). A profile's
+`cpus` column pins its runs to those CPUs through `AllowedCPUs`, and `all`
+leaves them unpinned. Profile names omit the cap, so remove uncapped runs from a capped profile rather than mixing
 them. To run some profiles only, pass them after the repository, for example
 `just queue master "$sha" https://github.com/bitcoin/bitcoin "ssd-4000 ssd-450"`.
 Start full runs only through the queue. A NixOS switch starts the worker, and
 `run_matrix.sh` started by hand would contend with it for the benchmark lock.
 The Ryzen AI 9 HX 470 has 32 GiB installed, of which 4 GiB is reserved for
-graphics. `run_one.sh` enables `-prevoutfetchthreads=16` and `-connectwindow=64`
-when the binary supports them. Give changed flags a distinct series label.
+graphics. `run_one.sh` sets `-prevoutfetchthreads` to the profile's `par` and
+enables `-connectwindow=64` when the binary supports them. Give changed flags a distinct series label.
 Check the flush parser against the logs when testing a new coins DB backend.
 
 For a manual 50,000-block smoke check, use an idle worker and an existing
 staged binary. Set `series` to its filename after `just ssh`.
 
 ```sh
-SMOKE=1 ./run_one.sh "$series" "bin/$series" ssd 24000 none 16 50000
+SMOKE=1 ./run_one.sh "$series" "bin/$series" ssd 24000 none all 16 50000
 ```
 
 Smoke checks stay out of the full results table. Manual experiments can use

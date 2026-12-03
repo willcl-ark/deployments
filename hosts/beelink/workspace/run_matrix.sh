@@ -58,7 +58,7 @@ profile_selected() {
 }
 
 status=0
-while IFS=$'\t' read -r profile storage dbcache mem_max par stop_height; do
+while IFS=$'\t' read -r profile storage dbcache mem_max cpus par stop_height; do
     [ "$profile" = "profile" ] && continue
     [ -z "$profile" ] && continue
     [[ "$profile" == \#* ]] && continue
@@ -73,9 +73,9 @@ while IFS=$'\t' read -r profile storage dbcache mem_max par stop_height; do
             continue
         fi
         echo "=================================================================="
-        echo "[$(date -u +%H:%M:%SZ)] Matrix cell: branch=$branch profile=$profile (storage=$storage dbcache=$dbcache mem_max=$mem_max par=$par stop=$use_stop)"
+        echo "[$(date -u +%H:%M:%SZ)] Matrix cell: branch=$branch profile=$profile (storage=$storage dbcache=$dbcache mem_max=$mem_max cpus=$cpus par=$par stop=$use_stop)"
         echo "=================================================================="
-        "$BASE/run_one.sh" "$branch" "$bin" "$storage" "$dbcache" "$mem_max" "$par" "$use_stop" || {
+        "$BASE/run_one.sh" "$branch" "$bin" "$storage" "$dbcache" "$mem_max" "$cpus" "$par" "$use_stop" || {
             rc=$?
             status=$rc
             echo "[$(date -u +%H:%M:%SZ)] WARNING: run failed for branch=$branch profile=$profile (rc=$rc); continuing matrix" >&2
