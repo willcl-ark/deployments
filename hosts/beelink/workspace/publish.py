@@ -550,6 +550,64 @@ def plot_total_time(charts: Path, branches, latest, failed, colors, times):
     plt.close(fig)
 
 
+def cpu_count(cpus):
+    """Count the CPUs in a list such as 0-3,8."""
+    count = 0
+    for part in cpus.split(","):
+        first, _, last = part.partition("-")
+        count += int(last or first) - int(first) + 1
+    return count
+
+
+def plot_resource_scaling(base: Path, charts: Path, branches, latest, colors):
+    """Plot connect time against the number of pinned CPUs, one line per memory cap."""
+    minutes = {}
+    for (branch, profile), row in latest.items():
+        cpus = run_cpus(base, row)
+        if cpus != "all" and row["connect_s"] != "-":
+            minutes[branch, row["mem_max"], cpu_count(cpus)] = float(row["connect_s"]) / 60.0
+    cores = sorted({n for _, _, n in minutes})
+    if len(cores) < 2:
+        return
+    caps = sorted({cap for _, cap, _ in minutes}, key=lambda cap: float(re.sub(r"\D", "", cap) or "inf"))
+    styles = dict(zip(caps, ["-", "--", ":", "-."]))
+    master = next((b for b in branches if is_master(b)), None)
+    candidates = [b for b in branches if b != master]
+    shown = [b for b in branches if any(key[0] == b for key in minutes)]
+    fig, axes = plt.subplots(1, len(shown) + bool(master and candidates), figsize=(16.5, 5.4))
+    for ax, branch in zip(axes, shown):
+        for cap in caps:
+            points = sorted((n, m) for (b, c, n), m in minutes.items() if b == branch and c == cap)
+            if points:
+                ax.plot(*zip(*points), styles[cap], marker="o", color=colors[branch], label=f"{cap} memory cap")
+                for n, m in points:
+                    ax.annotate(f"{m:.1f}m", (n, m), xytext=(0, 5), textcoords="offset points", ha="center", fontsize=8)
+        ax.set_title(f"{branch}: connect time", fontsize=10)
+        ax.set_ylabel("Minutes (lower is faster)")
+        ax.set_ylim(0, 1.15 * max(m for (b, _, _), m in minutes.items() if b == branch))
+    if master and candidates:
+        ax = axes[-1]
+        for branch in candidates:
+            for cap in caps:
+                points = sorted((n, minutes[master, cap, n] / m) for (b, c, n), m in minutes.items()
+                                if b == branch and c == cap and (master, cap, n) in minutes)
+                if points:
+                    ax.plot(*zip(*points), styles[cap], marker="o", color=colors[branch], label=f"{branch}, {cap} memory cap")
+                    for n, x in points:
+                        ax.annotate(f"{x:.1f}x", (n, x), xytext=(0, 5), textcoords="offset points", ha="center", fontsize=8)
+        ax.set_title(f"Speedup vs {master}", fontsize=10)
+        ax.set_ylabel("Times faster than master")
+        ax.set_ylim(0, 1.15 * max((line.get_ydata().max() for line in ax.get_lines()), default=1))
+    for ax in axes:
+        ax.set_xticks(cores)
+        ax.set_xlabel("Pinned CPUs, one thread per core")
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(charts / "00_resource_scaling.png", dpi=160)
+    plt.close(fig)
+
+
 def plot_progress_curves(base: Path, charts: Path, branches, latest, failed, colors):
     candidates = [b for b in branches if not is_master(b)]
     baselines = profile_baselines(latest)
@@ -1804,9 +1862,11 @@ def connect_cell(row, failed, baseline):
 
 
 def write_html_report(base: Path, charts: Path, branches, latest, failed, successes):
+    experiment = "" if base == Path("/srv/bench") else f": {html.escape(base.name)} experiment"
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     chart_cards = [
+        ("00_resource_scaling.png", "Connect Time & Speedup vs Pinned CPUs"),
         ("01_total_time_comparison.png", "Connect Time & Speedup vs master" if profile_baselines(latest) else "Connect and Wall Time"),
         ("02_progress_curves.png", "Cumulative Connect Time & Speedup per 25k Blocks"),
         ("03_block_rate_by_height.png", "Inputs per Second (25k-Block Windows)"),
@@ -1966,7 +2026,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bitcoin Core Reindex-Chainstate Benchmarks on Beelink (0 &rarr; 950,000)</title>
+  <title>Bitcoin Core Reindex-Chainstate Benchmarks on Beelink{experiment} (0 &rarr; 950,000)</title>
   <style>
     :root {{
       --bg: #0f1117;
@@ -2213,7 +2273,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
   <div class="wrap">
     <header>
       <div>
-        <h1>Bitcoin Core <code>-reindex-chainstate</code> benchmarks on Beelink (0 &rarr; 950,000)</h1>
+        <h1>Bitcoin Core <code>-reindex-chainstate</code> benchmarks on Beelink{experiment} (0 &rarr; 950,000)</h1>
       </div>
       <div class="meta">
         <span class="pill">Profiles: <strong>{len(PROFILE_ORDER)}</strong></span>
@@ -2327,6 +2387,7 @@ def publish(base=Path("/srv/bench"), output=None):
         charts = Path(temp)
         if branches:
             colors = branch_colors(branches)
+            plot_resource_scaling(base, charts, branches, latest, colors)
             plot_total_time(charts, branches, latest, failed, colors, run_times(successes, series))
             plot_progress_curves(base, charts, branches, latest, failed, colors)
             plot_interval_throughput(base, charts, branches, latest, failed, colors)
