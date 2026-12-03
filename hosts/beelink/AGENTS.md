@@ -45,8 +45,8 @@ Follow a running node from the workstation with
 (replace `RUN_ID` with the directory name, and `baseline` with the job's
 experiment). Finished logs are compressed. Use
 `zcat baseline/runs/RUN_ID/debug.log.gz | tail` after `just ssh`. For failures
-inspect the journal, `runs/RUN_ID/result.tsv` and `memory.events`. Check `oom_kill` before
-attributing exit 137 to memory pressure.
+inspect the journal, `runs/RUN_ID/result.tsv` and `memory.events`. Check
+`oom_kill` before attributing exit 137 to memory pressure.
 
 Runs continue offline if Beelink loses its network. Its AQC113 Ethernet card
 has dropped its link under load without recovering. The minutely
@@ -69,10 +69,11 @@ Each queued job rebuilds mainnet chainstate offline from genesis to height
 950,000 once for every profile of one experiment. An experiment is a directory
 under `/srv/bench` with its own `profiles.tsv`, `runs/`, `results.tsv`,
 `commentary.md`, `chart_notes.md` and page. `experiments/NAME/` here holds its
-`profiles.tsv`, which a switch links into `/srv/bench/NAME/`. Jobs go to
-`baseline` unless they name another experiment. Measure new branches there.
-Anything that changes the profiles, flags or hardware belongs in a new
-experiment: add `experiments/NAME/profiles.tsv` and deploy before queuing.
+`profiles.tsv` and a one-line `description`, which a switch links into
+`/srv/bench/NAME/`. Every page links to every experiment with its description.
+Jobs go to `baseline` unless they name another experiment. Measure new branches
+there. Anything that changes the profiles, flags or hardware belongs in a new
+experiment: add `experiments/NAME/` with both files and deploy before queuing.
 
 `baseline` runs all of its profiles with `-par=16` and no swap: `ssd-24000`
 (`-dbcache=24000`, uncapped memory), `ssd-4000` (`-dbcache=4000`, 8G

@@ -1861,6 +1861,21 @@ def connect_cell(row, failed, baseline):
     return f"{result} <span class='{cls}'>({pct:+.1f}%, {reference / seconds:.2f}x)</span>"
 
 
+def experiment_nav(base: Path):
+    """Link every experiment beside this one, baseline first."""
+    names = sorted((path.parent.name for path in base.parent.glob("*/profiles.tsv")),
+                   key=lambda name: (name != "baseline", name))
+    links = []
+    for name in names:
+        description_path = base.parent / name / "description"
+        description = description_path.read_text().strip() if description_path.exists() else ""
+        href = "/" if name == "baseline" else f"/{name}/"
+        current = " aria-current='page'" if name == base.name else ""
+        links.append(f"<a href='{href}'{current}><strong>{html.escape(name)}</strong>"
+                     f"<span class='muted'>{html.escape(description)}</span></a>")
+    return f"<nav class='experiments'>{''.join(links)}</nav>" if len(links) > 1 else ""
+
+
 def write_html_report(base: Path, charts: Path, branches, latest, failed, successes):
     experiment = "" if base.name == "baseline" else f": {html.escape(base.name)} experiment"
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -2117,6 +2132,13 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
       display: none;
     }}
     #live-banner.visible {{ display: block; }}
+    nav.experiments {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }}
+    nav.experiments a {{
+      display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; padding: 8px 12px;
+      border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+      color: var(--text); text-decoration: none; font-size: 0.85rem;
+    }}
+    nav.experiments a[aria-current] {{ border-color: var(--accent); }}
     .dot {{
       display: inline-block;
       width: 9px;
@@ -2271,6 +2293,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
 </head>
 <body>
   <div class="wrap">
+    {experiment_nav(base)}
     <header>
       <div>
         <h1>Bitcoin Core <code>-reindex-chainstate</code> benchmarks on Beelink{experiment} (0 &rarr; 950,000)</h1>
