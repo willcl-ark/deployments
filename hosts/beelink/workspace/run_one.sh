@@ -65,8 +65,9 @@ if ! flock -n 9; then
     exit 1
 fi
 
-if pgrep -x 'bitcoind|bitcoin-node' >/dev/null 2>&1; then
-    echo "A bitcoind/bitcoin-node process is already running" >&2
+# Staged binaries are named after their series, so match their path as well.
+if pgrep -x 'bitcoind|bitcoin-node' >/dev/null 2>&1 || pgrep -f "^$BASE/bin/" >/dev/null 2>&1; then
+    echo "A Bitcoin Core node is already running" >&2
     exit 1
 fi
 
