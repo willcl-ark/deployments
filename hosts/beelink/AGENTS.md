@@ -70,10 +70,12 @@ Each queued job rebuilds mainnet chainstate offline from genesis to height
 under `/srv/bench` with its own `profiles.tsv`, `runs/`, `results.tsv`,
 `commentary.md`, `chart_notes.md` and page. `experiments/NAME/` here holds its
 `profiles.tsv` and a one-line `description`, which a switch links into
-`/srv/bench/NAME/`. Every page links to every experiment with its description.
-Jobs go to `baseline` unless they name another experiment. Measure new branches
-there. Anything that changes the profiles, flags or hardware belongs in a new
-experiment: add `experiments/NAME/` with both files and deploy before queuing.
+`/srv/bench/NAME/`. Every page links to
+https://benchmarks.fish.foo/experiments/, which lists each experiment with its
+description and run count. Jobs go to `baseline` unless they name another
+experiment. Measure new branches there. Anything that changes the profiles,
+flags or hardware belongs in a new experiment: add `experiments/NAME/` with both
+files and deploy before queuing.
 
 `baseline` runs all of its profiles with `-par=16` and no swap: `ssd-24000`
 (`-dbcache=24000`, uncapped memory), `ssd-4000` (`-dbcache=4000`, 8G

@@ -21,6 +21,248 @@ import numpy as np
 PROFILE_ORDER = []
 PROFILE_TITLES = {}
 
+PAGE_CSS = """    :root {
+      --bg: #0f1117;
+      --surface: #171a22;
+      --surface-2: #1e222d;
+      --border: #282d3a;
+      --text: #e6e9ef;
+      --muted: #98a2b3;
+      --accent: #58a6ff;
+      --pos: #3fb950;
+      --neg: #f85149;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fa;
+        --surface: #ffffff;
+        --surface-2: #f3f5f8;
+        --border: #d0d7de;
+        --text: #1f2328;
+        --muted: #656d76;
+        --accent: #0969da;
+        --pos: #1a7f37;
+        --neg: #cf222e;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 24px 36px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1560px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.45rem; }
+    h2 { margin: 0 0 12px 0; font-size: 1.08rem; }
+    h3 { margin: 14px 0 6px 0; font-size: 0.98rem; }
+    h4 { margin: 12px 0 4px 0; font-size: 0.92rem; color: var(--accent); }
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .section-head h2 { margin: 0; }
+    .meta { color: var(--muted); font-size: 0.88rem; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .meta a { color: var(--accent); text-decoration: none; }
+    .meta a:hover { text-decoration: underline; }
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .pill.warn { border-color: var(--neg); color: var(--neg); }
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      margin-left: 5px;
+      vertical-align: middle;
+    }
+    .badge.fail { background: rgba(248, 81, 73, 0.18); color: var(--neg); }
+    #live-banner {
+      margin-bottom: 16px;
+      padding: 11px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.91rem;
+      display: none;
+    }
+    #live-banner.visible { display: block; }
+    #live-banner a { color: var(--accent); }
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--pos);
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
+    th, td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.79rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted); }
+    .pos { color: var(--pos); font-weight: 600; }
+    .neg { color: var(--neg); font-weight: 600; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
+    .charts-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+    .chart-card {
+      margin: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .chart-card figcaption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
+      font-weight: 600;
+      font-size: 0.94rem;
+    }
+    .chart-card figcaption a { color: var(--accent); font-weight: 500; font-size: 0.84rem; text-decoration: none; }
+    .chart-card figcaption a:hover { text-decoration: underline; }
+    .chart-card img { display: block; width: 100%; height: auto; background: #ffffff; }
+    .chart-notes {
+      border-top: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .chart-notes > summary {
+      cursor: pointer;
+      padding: 9px 16px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--muted);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      user-select: none;
+    }
+    .chart-notes > summary::-webkit-details-marker { display: none; }
+    .chart-notes > summary::before {
+      content: "\\25B8";
+      font-size: 0.78rem;
+      color: var(--accent);
+      transition: transform 0.15s ease;
+    }
+    .chart-notes[open] > summary::before { transform: rotate(90deg); }
+    .chart-notes > summary:hover { color: var(--text); }
+    .chart-notes-body {
+      padding: 6px 20px 14px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.9rem;
+      line-height: 1.55;
+    }
+    .chart-notes-body ul, .chart-notes-body ol { margin: 6px 0; padding-left: 20px; }
+    .chart-notes-body li { margin-bottom: 6px; }
+    .chart-notes-body p { margin: 6px 0; }
+    .analysis-toggle { padding: 0; overflow: hidden; }
+    .analysis-summary {
+      cursor: pointer;
+      padding: 13px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      list-style: none;
+      user-select: none;
+      background: var(--surface-2);
+    }
+    .analysis-summary::-webkit-details-marker { display: none; }
+    .analysis-summary .summary-title {
+      font-size: 1.02rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .analysis-summary .summary-title::before {
+      content: "\\25B8";
+      font-size: 0.85rem;
+      color: var(--accent);
+      transition: transform 0.15s ease;
+    }
+    .analysis-toggle[open] > .analysis-summary .summary-title::before { transform: rotate(90deg); }
+    .analysis-summary .summary-hint { font-weight: 400; font-size: 0.84rem; color: var(--muted); }
+    .analysis-body { padding: 14px 18px 18px; border-top: 1px solid var(--border); }
+    .analysis-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 20px;
+      margin-top: 8px;
+    }
+    .analysis-col {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 0.9rem;
+    }
+    .analysis-col .subhead {
+      margin: 0 0 10px 0;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.86rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .analysis-col ul, .analysis-col ol { margin: 6px 0 10px 0; padding-left: 20px; }
+    .analysis-col li { margin-bottom: 6px; }
+    .analysis-col p { margin: 6px 0 10px 0; }
+    .analysis-col blockquote {
+      margin: 8px 0;
+      padding: 6px 12px;
+      border-left: 3px solid var(--accent);
+      color: var(--muted);
+    }
+    .auto-profile { margin-bottom: 12px; }
+    .auto-profile h3 { margin: 0 0 6px 0; }
+    footer { margin-top: 16px; color: var(--muted); font-size: 0.82rem; }
+"""
+
 PALETTE = [
     "#9467bd",
     "#ff7f0e",
@@ -1861,19 +2103,62 @@ def connect_cell(row, failed, baseline):
     return f"{result} <span class='{cls}'>({pct:+.1f}%, {reference / seconds:.2f}x)</span>"
 
 
-def experiment_nav(base: Path):
-    """Link every experiment beside this one, baseline first."""
-    names = sorted((path.parent.name for path in base.parent.glob("*/profiles.tsv")),
-                   key=lambda name: (name != "baseline", name))
-    links = []
-    for name in names:
-        description_path = base.parent / name / "description"
+def experiment_names(base: Path):
+    """Return every experiment beside this one, baseline first."""
+    return sorted((path.parent.name for path in base.parent.glob("*/profiles.tsv")),
+                  key=lambda name: (name != "baseline", name))
+
+
+def write_experiments_index(base: Path, site: Path):
+    """List every experiment with its description and progress at /experiments/."""
+    rows = []
+    for name in experiment_names(base):
+        experiment = base.parent / name
+        description_path = experiment / "description"
         description = description_path.read_text().strip() if description_path.exists() else ""
+        with (experiment / "profiles.tsv").open(newline="") as f:
+            profiles = sum(1 for _ in csv.DictReader(f, delimiter="\t"))
+        results = experiment / "results.tsv"
+        updated = (datetime.datetime.fromtimestamp(results.stat().st_mtime, datetime.timezone.utc)
+                   .strftime("%Y-%m-%d %H:%M UTC") if results.exists() else "—")
         href = "/" if name == "baseline" else f"/{name}/"
-        current = " aria-current='page'" if name == base.name else ""
-        links.append(f"<a href='{href}'{current}><strong>{html.escape(name)}</strong>"
-                     f"<span class='muted'>{html.escape(description)}</span></a>")
-    return f"<nav class='experiments'>{''.join(links)}</nav>" if len(links) > 1 else ""
+        rows.append(f"<tr><td><a href='{href}'><code>{html.escape(name)}</code></a></td>"
+                    f"<td>{html.escape(description)}</td><td class='num'>{profiles}</td>"
+                    f"<td class='num'>{len(load_results(experiment))}</td><td class='num'>{updated}</td></tr>")
+    doc = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beelink Benchmark Experiments</title>
+  <style>
+{PAGE_CSS}  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Bitcoin Core <code>-reindex-chainstate</code> experiments on Beelink</h1>
+    </header>
+    <section class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Experiment</th><th>What it measures</th><th class='num'>Profiles</th>
+          <th class='num'>Runs</th><th class='num'>Last result</th></tr></thead>
+          <tbody>{"".join(rows)}</tbody>
+        </table>
+      </div>
+      <p class="muted">New branches run in <code>baseline</code>. Runs that change its profiles, flags or hardware get an experiment of their own.</p>
+    </section>
+  </div>
+</body>
+</html>
+"""
+    target = site / "experiments"
+    target.mkdir(exist_ok=True)
+    staged = target / "index.html.tmp"
+    staged.write_text(doc)
+    staged.chmod(0o644)
+    staged.replace(target / "index.html")
 
 
 def write_html_report(base: Path, charts: Path, branches, latest, failed, successes):
@@ -2043,257 +2328,10 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bitcoin Core Reindex-Chainstate Benchmarks on Beelink{experiment} (0 &rarr; 950,000)</title>
   <style>
-    :root {{
-      --bg: #0f1117;
-      --surface: #171a22;
-      --surface-2: #1e222d;
-      --border: #282d3a;
-      --text: #e6e9ef;
-      --muted: #98a2b3;
-      --accent: #58a6ff;
-      --pos: #3fb950;
-      --neg: #f85149;
-    }}
-    @media (prefers-color-scheme: light) {{
-      :root {{
-        --bg: #f6f8fa;
-        --surface: #ffffff;
-        --surface-2: #f3f5f8;
-        --border: #d0d7de;
-        --text: #1f2328;
-        --muted: #656d76;
-        --accent: #0969da;
-        --pos: #1a7f37;
-        --neg: #cf222e;
-      }}
-    }}
-    * {{ box-sizing: border-box; }}
-    body {{
-      margin: 0;
-      padding: 20px 24px 36px;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }}
-    .wrap {{ max-width: 1560px; margin: 0 auto; }}
-    header {{
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
-      margin-bottom: 16px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--border);
-    }}
-    h1 {{ margin: 0; font-size: 1.45rem; }}
-    h2 {{ margin: 0 0 12px 0; font-size: 1.08rem; }}
-    h3 {{ margin: 14px 0 6px 0; font-size: 0.98rem; }}
-    h4 {{ margin: 12px 0 4px 0; font-size: 0.92rem; color: var(--accent); }}
-    .section-head {{
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 10px;
-    }}
-    .section-head h2 {{ margin: 0; }}
-    .meta {{ color: var(--muted); font-size: 0.88rem; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }}
-    .meta a {{ color: var(--accent); text-decoration: none; }}
-    .meta a:hover {{ text-decoration: underline; }}
-    .pill {{
-      display: inline-block;
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-size: 0.82rem;
-      border: 1px solid var(--border);
-      background: var(--surface);
-    }}
-    .pill.warn {{ border-color: var(--neg); color: var(--neg); }}
-    .badge {{
-      display: inline-block;
-      padding: 1px 6px;
-      border-radius: 4px;
-      font-size: 0.72rem;
-      font-weight: 600;
-      margin-left: 5px;
-      vertical-align: middle;
-    }}
-    .badge.fail {{ background: rgba(248, 81, 73, 0.18); color: var(--neg); }}
-    #live-banner {{
-      margin-bottom: 16px;
-      padding: 11px 16px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      font-size: 0.91rem;
-      display: none;
-    }}
-    #live-banner.visible {{ display: block; }}
-    nav.experiments {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }}
-    nav.experiments a {{
-      display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; padding: 8px 12px;
-      border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
-      color: var(--text); text-decoration: none; font-size: 0.85rem;
-    }}
-    nav.experiments a[aria-current] {{ border-color: var(--accent); }}
-    .dot {{
-      display: inline-block;
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: var(--pos);
-      margin-right: 8px;
-      vertical-align: middle;
-    }}
-    .card {{
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px 18px;
-      margin-bottom: 18px;
-    }}
-    .table-wrap {{ overflow-x: auto; }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 0.87rem; }}
-    th, td {{ padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }}
-    th {{ color: var(--muted); font-weight: 600; font-size: 0.79rem; text-transform: uppercase; letter-spacing: 0.03em; }}
-    th.num, td.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
-    .muted {{ color: var(--muted); }}
-    .pos {{ color: var(--pos); font-weight: 600; }}
-    .neg {{ color: var(--neg); font-weight: 600; }}
-    code {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }}
-    .charts-stack {{
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-      margin-bottom: 20px;
-    }}
-    .chart-card {{
-      margin: 0;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-    }}
-    .chart-card figcaption {{
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 16px;
-      border-bottom: 1px solid var(--border);
-      background: var(--surface-2);
-      font-weight: 600;
-      font-size: 0.94rem;
-    }}
-    .chart-card figcaption a {{ color: var(--accent); font-weight: 500; font-size: 0.84rem; text-decoration: none; }}
-    .chart-card figcaption a:hover {{ text-decoration: underline; }}
-    .chart-card img {{ display: block; width: 100%; height: auto; background: #ffffff; }}
-    .chart-notes {{
-      border-top: 1px solid var(--border);
-      background: var(--surface-2);
-    }}
-    .chart-notes > summary {{
-      cursor: pointer;
-      padding: 9px 16px;
-      font-size: 0.85rem;
-      font-weight: 500;
-      color: var(--muted);
-      list-style: none;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      user-select: none;
-    }}
-    .chart-notes > summary::-webkit-details-marker {{ display: none; }}
-    .chart-notes > summary::before {{
-      content: "\\25B8";
-      font-size: 0.78rem;
-      color: var(--accent);
-      transition: transform 0.15s ease;
-    }}
-    .chart-notes[open] > summary::before {{ transform: rotate(90deg); }}
-    .chart-notes > summary:hover {{ color: var(--text); }}
-    .chart-notes-body {{
-      padding: 6px 20px 14px 20px;
-      border-top: 1px solid var(--border);
-      background: var(--surface);
-      font-size: 0.9rem;
-      line-height: 1.55;
-    }}
-    .chart-notes-body ul, .chart-notes-body ol {{ margin: 6px 0; padding-left: 20px; }}
-    .chart-notes-body li {{ margin-bottom: 6px; }}
-    .chart-notes-body p {{ margin: 6px 0; }}
-    .analysis-toggle {{ padding: 0; overflow: hidden; }}
-    .analysis-summary {{
-      cursor: pointer;
-      padding: 13px 18px;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      list-style: none;
-      user-select: none;
-      background: var(--surface-2);
-    }}
-    .analysis-summary::-webkit-details-marker {{ display: none; }}
-    .analysis-summary .summary-title {{
-      font-size: 1.02rem;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }}
-    .analysis-summary .summary-title::before {{
-      content: "\\25B8";
-      font-size: 0.85rem;
-      color: var(--accent);
-      transition: transform 0.15s ease;
-    }}
-    .analysis-toggle[open] > .analysis-summary .summary-title::before {{ transform: rotate(90deg); }}
-    .analysis-summary .summary-hint {{ font-weight: 400; font-size: 0.84rem; color: var(--muted); }}
-    .analysis-body {{ padding: 14px 18px 18px; border-top: 1px solid var(--border); }}
-    .analysis-grid {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
-      gap: 20px;
-      margin-top: 8px;
-    }}
-    .analysis-col {{
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px 16px;
-      font-size: 0.9rem;
-    }}
-    .analysis-col .subhead {{
-      margin: 0 0 10px 0;
-      padding-bottom: 6px;
-      border-bottom: 1px solid var(--border);
-      font-size: 0.86rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--muted);
-    }}
-    .analysis-col ul, .analysis-col ol {{ margin: 6px 0 10px 0; padding-left: 20px; }}
-    .analysis-col li {{ margin-bottom: 6px; }}
-    .analysis-col p {{ margin: 6px 0 10px 0; }}
-    .analysis-col blockquote {{
-      margin: 8px 0;
-      padding: 6px 12px;
-      border-left: 3px solid var(--accent);
-      color: var(--muted);
-    }}
-    .auto-profile {{ margin-bottom: 12px; }}
-    .auto-profile h3 {{ margin: 0 0 6px 0; }}
-    footer {{ margin-top: 16px; color: var(--muted); font-size: 0.82rem; }}
-  </style>
+{PAGE_CSS}  </style>
 </head>
 <body>
   <div class="wrap">
-    {experiment_nav(base)}
     <header>
       <div>
         <h1>Bitcoin Core <code>-reindex-chainstate</code> benchmarks on Beelink{experiment} (0 &rarr; 950,000)</h1>
@@ -2304,6 +2342,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         {f"<span class='pill warn'>Failed/OOM: <strong>{len(failed)}</strong></span>" if failed else ""}
         <span>Updated: {html.escape(now_utc)}</span>
         <a href="#analysis">Analysis</a>
+        <a href="/experiments/">Experiments</a>
         {results_link}
         <a href="summary.md">summary.md</a>
         {commentary_link}
@@ -2349,12 +2388,15 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
           const runLabel = document.createElement('span');
           runLabel.textContent = s.run_id;
           const safeId = runLabel.innerHTML;
+          runLabel.textContent = s.experiment;
+          const safeExperiment = runLabel.innerHTML;
+          const experimentHref = s.experiment === 'baseline' ? '/' : '/' + encodeURIComponent(s.experiment) + '/';
           const pct = (s.progress !== null && s.progress !== undefined)
             ? (s.progress * 100).toFixed(1)
             : Math.min(100, (s.height / s.target_height) * 100).toFixed(1);
           el.className = 'visible';
           el.innerHTML =
-            '<span class="dot"></span><strong>Live run:</strong> <code>' + safeId + '</code> ' +
+            '<span class="dot"></span><strong>Live run in <a href="' + experimentHref + '">' + safeExperiment + '</a>:</strong> <code>' + safeId + '</code> ' +
             '&middot; height <strong>' + s.height.toLocaleString() + '</strong> / ' + s.target_height.toLocaleString() + ' (' + pct + '% progress) ' +
             '&middot; elapsed <strong>' + (s.t_rel_s / 60).toFixed(1) + 'm</strong> ' +
             '&middot; mem anon <strong>' + s.anon_gib.toFixed(2) + ' GiB</strong> / cgroup <strong>' + s.cg_gib.toFixed(2) + ' GiB</strong> ' +
@@ -2438,6 +2480,7 @@ def publish(base=Path("/srv/bench/baseline"), output=None):
         for asset in sorted(charts.iterdir(), key=lambda path: path.name == "index.html"):
             asset.chmod(0o644)
             asset.replace(output / asset.name)
+    write_experiments_index(base, output if base.name == "baseline" else output.parent)
 
 
 if __name__ == "__main__":

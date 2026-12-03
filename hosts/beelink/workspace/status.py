@@ -62,6 +62,7 @@ def read_status():
         if target:
             sample = last_sample(run)
             return {"active": True, "report_mtime": mtime, "run_id": run.name,
+                    "experiment": run.parent.parent.name,
                     "target_height": target, "progress": min(1, sample["height"] / target),
                     **sample}
     return {"active": False, "report_mtime": mtime}
