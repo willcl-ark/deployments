@@ -15,7 +15,7 @@ WORKSPACE = Path("/srv/bench")
 
 
 def experiment_dir(name):
-    return WORKSPACE if name == "main" else WORKSPACE / name
+    return WORKSPACE / name
 
 
 def work(db):
@@ -60,7 +60,7 @@ def main():
     submit.add_argument("revision")
     submit.add_argument("--repo", default="https://github.com/bitcoin/bitcoin")
     submit.add_argument("--profiles", default="", help="space-separated profiles to run; default all")
-    submit.add_argument("--experiment", default="main", help="directory under /srv/bench, or main")
+    submit.add_argument("--experiment", default="baseline", help="experiment directory under /srv/bench")
     commands.add_parser("status")
     commands.add_parser("work")
     args = parser.parse_args()

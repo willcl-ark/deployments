@@ -55,8 +55,7 @@ def read_status():
     # Each page reloads when any report changes, so one value serves them all.
     reports = [*PUBLIC.glob("index.html"), *PUBLIC.glob("*/index.html")]
     mtime = max((report.stat().st_mtime for report in reports), default=0)
-    runs = [*WORKSPACE.glob("runs/*"), *WORKSPACE.glob("*/runs/*")]
-    for run in sorted(runs, key=lambda run: run.name, reverse=True):
+    for run in sorted(WORKSPACE.glob("*/runs/*"), key=lambda run: run.name, reverse=True):
         if (run / "result.tsv").exists():
             continue
         target = active_target(run)

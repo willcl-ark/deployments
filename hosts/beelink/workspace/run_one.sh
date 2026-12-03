@@ -6,11 +6,11 @@
 #   SMOKE=1            Do not append to results.tsv (also automatic if stop_height != 950000)
 #   KEEP_DATA=1        Keep chainstate datadir after a successful run
 #   PROFILE=name       Profile name for the run (default <storage>-<dbcache>)
-#   EXPERIMENT_DIR=... Record runs and results.tsv there instead of /srv/bench
+#   EXPERIMENT_DIR=... Experiment that records the run (default /srv/bench/baseline)
 set -euo pipefail
 
 BASE=/srv/bench
-EXPERIMENT_DIR=${EXPERIMENT_DIR:-$BASE}
+EXPERIMENT_DIR=${EXPERIMENT_DIR:-$BASE/baseline}
 BLOCKS=/mnt/data/bitcoin
 SEED_INDEX=/mnt/data/seed-index
 

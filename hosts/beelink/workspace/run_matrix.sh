@@ -15,11 +15,11 @@
 #   PROFILES="ssd-24000"   Restrict to a subset of profiles from profiles.tsv
 #   FORCE=1                         Re-run even if (branch, profile) already has a successful row in results.tsv
 #   STOP=950000                     Override stop height (non-950000 runs are treated as smoke tests)
-#   EXPERIMENT_DIR=/srv/bench/x     Read profiles.tsv and record runs and results.tsv there instead
+#   EXPERIMENT_DIR=/srv/bench/x     Experiment to run (default /srv/bench/baseline)
 set -euo pipefail
 
 BASE=/srv/bench
-EXPERIMENT_DIR=${EXPERIMENT_DIR:-$BASE}
+EXPERIMENT_DIR=${EXPERIMENT_DIR:-$BASE/baseline}
 PROFILES_FILE="$EXPERIMENT_DIR/profiles.tsv"
 FORCE=${FORCE:-0}
 STOP_OVERRIDE=${STOP:-}

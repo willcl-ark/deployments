@@ -41,10 +41,11 @@ candidate for repeats and report their count and spread. Keep profiling and othe
 the machine while timing a run.
 
 Follow a running node from the workstation with
-`ssh -t will@beelink 'tail -F /srv/bench/runs/RUN_ID/debug.log'` (replace
-`RUN_ID` with the directory name). Finished logs are compressed. Use
-`zcat runs/RUN_ID/debug.log.gz | tail` after `just ssh`. For failures inspect the journal,
-`runs/RUN_ID/result.tsv` and `memory.events`. Check `oom_kill` before
+`ssh -t will@beelink 'tail -F /srv/bench/baseline/runs/RUN_ID/debug.log'`
+(replace `RUN_ID` with the directory name, and `baseline` with the job's
+experiment). Finished logs are compressed. Use
+`zcat baseline/runs/RUN_ID/debug.log.gz | tail` after `just ssh`. For failures
+inspect the journal, `runs/RUN_ID/result.tsv` and `memory.events`. Check `oom_kill` before
 attributing exit 137 to memory pressure.
 
 Runs continue offline if Beelink loses its network. Its AQC113 Ethernet card
@@ -65,36 +66,42 @@ ssh will@beelink 'cd /srv/bench && nix develop ./profiles/bix-clang-eef14ae --co
 ```
 
 Each queued job rebuilds mainnet chainstate offline from genesis to height
-950,000 once for every profile in `profiles.tsv`, all with `-par=16` and no swap:
-`ssd-24000` (`-dbcache=24000`, uncapped memory), `ssd-4000` (`-dbcache=4000`,
-8G `MemoryMax`) and `ssd-450` (`-dbcache=450`, 4G `MemoryMax`). A profile's
-`cpus` column pins its runs to those CPUs through `AllowedCPUs`, and `all`
-leaves them unpinned. Profile names omit the cap, so remove uncapped runs from a capped profile rather than mixing
-them. To run some profiles only, pass them after the repository, for example
-`just queue master "$sha" https://github.com/bitcoin/bitcoin "ssd-4000 ssd-450"`.
+950,000 once for every profile of one experiment. An experiment is a directory
+under `/srv/bench` with its own `profiles.tsv`, `runs/`, `results.tsv`,
+`commentary.md`, `chart_notes.md` and page. `experiments/NAME/` here holds its
+`profiles.tsv`, which a switch links into `/srv/bench/NAME/`. Jobs go to
+`baseline` unless they name another experiment. Measure new branches there.
+Anything that changes the profiles, flags or hardware belongs in a new
+experiment: add `experiments/NAME/profiles.tsv` and deploy before queuing.
+
+`baseline` runs all of its profiles with `-par=16` and no swap: `ssd-24000`
+(`-dbcache=24000`, uncapped memory), `ssd-4000` (`-dbcache=4000`, 8G
+`MemoryMax`) and `ssd-450` (`-dbcache=450`, 4G `MemoryMax`). Its profile names
+omit the cap, so remove uncapped runs from a capped profile rather than mixing
+them. A profile's `cpus` column pins its runs to those CPUs through
+`AllowedCPUs`, and `all` leaves them unpinned. `resources` measures
+`-dbcache=4000` under 8G and 16G caps on 4, 8 and 12 cores. Every cell keeps
+the four Zen 5 cores (CPUs 0-3) and adds Zen 5c cores (CPUs 4-11), one thread
+per core, with `-par` and `-prevoutfetchthreads` equal to the core count.
+
+To run some profiles only, pass them after the repository, and name any other
+experiment after them, for example
+`just queue master "$sha" https://github.com/bitcoin/bitcoin "ssd-4000 ssd-450"`
+or `just queue master "$sha" https://github.com/bitcoin/bitcoin "" resources`.
 Start full runs only through the queue. A NixOS switch starts the worker, and
 `run_matrix.sh` started by hand would contend with it for the benchmark lock.
-
-Experiments that don't fit the standing profiles get their own directory.
-`experiments/NAME/profiles.tsv` here becomes `/srv/bench/NAME/profiles.tsv`,
-with that experiment's `runs/`, `results.tsv`, `commentary.md` and
-`chart_notes.md` beside it, and its page at https://benchmarks.fish.foo/NAME/.
-Queue into one by naming it after the profiles, for example
-`just queue master "$sha" https://github.com/bitcoin/bitcoin "" resources`.
-`resources` measures `-dbcache=4000` under 8G and 16G caps on 4, 8 and 12
-cores. Every cell keeps the four Zen 5 cores (CPUs 0-3) and adds Zen 5c cores
-(CPUs 4-11), one thread per core, with `-par` and `-prevoutfetchthreads` equal
-to the core count.
 The Ryzen AI 9 HX 470 has 32 GiB installed, of which 4 GiB is reserved for
 graphics. `run_one.sh` sets `-prevoutfetchthreads` to the profile's `par` and
 enables `-connectwindow=64` when the binary supports them. Give changed flags a distinct series label.
 Check the flush parser against the logs when testing a new coins DB backend.
 
 For a manual 50,000-block smoke check, use an idle worker and an existing
-staged binary. Set `series` to its filename after `just ssh`.
+staged binary. Set `series` to its filename after `just ssh`. Set
+`EXPERIMENT_DIR` and `PROFILE` to check another experiment's profile.
 
 ```sh
 SMOKE=1 ./run_one.sh "$series" "bin/$series" ssd 24000 none all 16 50000
+SMOKE=1 EXPERIMENT_DIR=/srv/bench/resources PROFILE=8g-4c ./run_one.sh "$series" "bin/$series" ssd 4000 8G 0-3 4 50000
 ```
 
 Smoke checks stay out of the full results table. Manual experiments can use
@@ -110,7 +117,8 @@ use matching block, undo, XOR key and index files from one stopped archival
 node or consistent snapshot, verify the SHA-256 manifest and update
 `/mnt/data/corpus-id` with the source, height, tip and index version.
 
-The Samsung 990 PRO holds `/srv/bench`. Each `runs/<id>/data` gets a fresh
+The Samsung 990 PRO holds `/srv/bench`. Paths under `runs/` below are
+relative to an experiment directory. Each `runs/<id>/data` gets a fresh
 seed index and chainstate. The runner drops the page cache before starting
 bitcoind, so files cached by an earlier run cannot serve reads outside a run's
 memory cap. Never drop it during a run. Successful runs discard the datadir
@@ -128,7 +136,9 @@ count/time and final chainstate size before attributing a speedup.
 
 Beelink serves https://benchmarks.fish.foo/ through nginx and a
 systemd-managed Cloudflare Tunnel. Live progress comes from `/api/status.json`.
-Full runs regenerate the chart PNGs, summary and page in `/srv/bench-public`.
+Full runs regenerate their experiment's chart PNGs, summary and page, in
+`/srv/bench-public` for the baseline at https://benchmarks.fish.foo/ and in
+`/srv/bench-public/NAME` for any other at https://benchmarks.fish.foo/NAME/.
 The report discovers cache profiles from recorded runs, including one-off
 settings such as `ssd-8000`. The comparison table groups cache profiles by the
 binary SHA-256 recorded in `env.txt`, lists options beyond those shared by
@@ -140,11 +150,10 @@ seconds and caches bench stage times, inputs and LevelDB stalls per 25k
 blocks in `runs/<id>/log_stats.json`. Delete that file after changing what
 `publish.py` extracts.
 Keep the single-column charts and collapsible notes. Put public findings in
-`/srv/bench/commentary.md` and per-chart interpretations in
-`/srv/bench/chart_notes.md` under `## filename.png` headings. After editing,
-regenerate between measurements.
+each experiment's `commentary.md`, such as `/srv/bench/baseline/commentary.md`,
+and per-chart interpretations in its `chart_notes.md` under `## filename.png`
+headings. After editing, regenerate that page between measurements.
 
 ```sh
-ssh will@beelink '/run/current-system/sw/bin/python3 /srv/bench/publish.py'
-ssh will@beelink '/run/current-system/sw/bin/python3 /srv/bench/publish.py /srv/bench/resources'
+ssh will@beelink '/run/current-system/sw/bin/python3 /srv/bench/publish.py /srv/bench/baseline'
 ```

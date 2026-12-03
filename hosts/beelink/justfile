@@ -1,9 +1,9 @@
 # Queue a Bitcoin Core commit on Beelink for every profile of an experiment, or the listed ones.
-queue label revision repo="https://github.com/bitcoin/bitcoin" profiles="" experiment="main":
+queue label revision repo="https://github.com/bitcoin/bitcoin" profiles="" experiment="baseline":
     ssh -F "$HOME/.ssh/config" will@beelink {{ quote("bench-queue submit " + quote(label) + " " + quote(revision) + " --repo " + quote(repo) + " --profiles " + quote(profiles) + " --experiment " + quote(experiment)) }}
 
 # Queue the checked-out commit from a workstation repository.
-queue-local label checkout profiles="" experiment="main":
+queue-local label checkout profiles="" experiment="baseline":
     #!/usr/bin/env bash
     set -euo pipefail
     checkout={{ quote(absolute_path(checkout)) }}

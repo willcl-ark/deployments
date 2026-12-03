@@ -1862,7 +1862,7 @@ def connect_cell(row, failed, baseline):
 
 
 def write_html_report(base: Path, charts: Path, branches, latest, failed, successes):
-    experiment = "" if base == Path("/srv/bench") else f": {html.escape(base.name)} experiment"
+    experiment = "" if base.name == "baseline" else f": {html.escape(base.name)} experiment"
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     chart_cards = [
@@ -2357,9 +2357,9 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
     (charts / "index.html").write_text(doc)
 
 
-def publish(base=Path("/srv/bench"), output=None):
-    # An experiment under /srv/bench/NAME publishes its page under /NAME/.
-    output = output or Path("/srv/bench-public") / base.relative_to("/srv/bench")
+def publish(base=Path("/srv/bench/baseline"), output=None):
+    # The baseline is the site root, and any other experiment publishes under /NAME/.
+    output = output or Path("/srv/bench-public") / ("" if base.name == "baseline" else base.name)
     with (base / "profiles.tsv").open(newline="") as f:
         listed = [row["profile"] for row in csv.DictReader(f, delimiter="\t")]
         f.seek(0)

@@ -10,7 +10,9 @@ let
     exec ${pkgs.python3}/bin/python3 ${./queue.py} "$@"
   '';
   # Each experiment has its own profiles, results and page under its name.
+  # The baseline's page is the site root.
   experiments = builtins.attrNames (builtins.readDir ./experiments);
+  otherExperiments = lib.remove "baseline" experiments;
   benchmarkPython = pkgs.python3.withPackages (ps: [
     ps.matplotlib
     ps.numpy
@@ -85,10 +87,13 @@ in
   ++ map (name: "L+ /srv/bench/${name} - - - - ${./workspace}/${name}") (
     builtins.attrNames (builtins.readDir ./workspace)
   )
-  ++ lib.concatMap (name: [
-    "d /srv/bench/${name} 0755 will users -"
-    "L+ /srv/bench/${name}/profiles.tsv - - - - ${./experiments}/${name}/profiles.tsv"
-  ]) experiments;
+  ++ lib.concatMap (
+    name:
+    [ "d /srv/bench/${name} 0755 will users -" ]
+    ++ map (file: "L+ /srv/bench/${name}/${file} - - - - ${./experiments}/${name}/${file}") (
+      builtins.attrNames (builtins.readDir (./experiments + "/${name}"))
+    )
+  ) experiments;
 
   systemd.user.services.bench-queue = {
     description = "Run queued Bitcoin Core benchmarks";
@@ -111,10 +116,9 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = "will";
-      ExecStart = [
-        "${benchmarkPython}/bin/python3 ${./workspace}/publish.py"
-      ]
-      ++ map (name: "${benchmarkPython}/bin/python3 ${./workspace}/publish.py /srv/bench/${name}") experiments;
+      ExecStart = map (
+        name: "${benchmarkPython}/bin/python3 ${./workspace}/publish.py /srv/bench/${name}"
+      ) experiments;
       RemainAfterExit = true;
     };
   };
@@ -147,9 +151,9 @@ in
         add_header Cache-Control "no-cache";
       '';
       locations."= /api/status.json".proxyPass = "http://127.0.0.1:8081";
-      locations."= /results.tsv".alias = "/srv/bench/results.tsv";
-      locations."= /commentary.md".alias = "/srv/bench/commentary.md";
-      locations."~ ^/(${lib.concatStringsSep "|" experiments})/(results\\.tsv|commentary\\.md)$".alias = "/srv/bench/$1/$2";
+      locations."= /results.tsv".alias = "/srv/bench/baseline/results.tsv";
+      locations."= /commentary.md".alias = "/srv/bench/baseline/commentary.md";
+      locations."~ ^/(${lib.concatStringsSep "|" otherExperiments})/(results\\.tsv|commentary\\.md)$".alias = "/srv/bench/$1/$2";
     };
   };
 
