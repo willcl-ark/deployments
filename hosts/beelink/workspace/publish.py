@@ -1767,14 +1767,24 @@ def recorded_binary(base, row):
 
 
 def run_flags(base, row):
-    """Return the recorded bitcoind arguments except per-run paths and dbcache."""
+    """Return the recorded bitcoind arguments except per-run paths and profile settings."""
     try:
         env = (base / "runs" / row["run_id"] / "env.txt").read_text()
     except FileNotFoundError:
         return []
     match = re.search(r"^args=(.*)$", env, re.M)
-    per_run = ("-datadir=", "-blocksdir=", "-debuglogfile=", "-dbcache=")
+    per_run = ("-datadir=", "-blocksdir=", "-debuglogfile=", "-dbcache=", "-par=", "-prevoutfetchthreads=")
     return [arg for arg in (match[1].split() if match else []) if not arg.startswith(per_run)]
+
+
+def run_cpus(base, row):
+    """Return the CPU set a run was pinned to, or all."""
+    try:
+        env = (base / "runs" / row["run_id"] / "env.txt").read_text()
+    except FileNotFoundError:
+        return "all"
+    match = re.search(r" cpus=(\S+)", env)
+    return match[1] if match else "all"
 
 
 def connect_cell(row, failed, baseline):
@@ -1874,7 +1884,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
         tds.append(f"<td class='num'>{best_cell(key)}</td>")
         comparison_rows.append("<tr>" + "".join(tds) + "</tr>")
     headers = "".join(f"<th class='num'>{html.escape(p)}</th>" for p in PROFILE_ORDER)
-    headers += "<th class='num'>Best cache profile</th>"
+    headers += "<th class='num'>Best profile</th>"
     comparison_table = f"""
       <div class="table-wrap">
         <table>
@@ -2222,7 +2232,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
     <section class="card">
       <h2>Connect time by binary and cache profile</h2>
       {comparison_table}
-      <p class="muted">Speedups compare against master at the same cache size. The last column compares each binary at its fastest cache size with master at its fastest. Cells with repeats show the latest run, the run count and the range.</p>
+      <p class="muted">Speedups compare against master in the same profile. The last column compares each binary in its fastest profile with master in its fastest. Cells with repeats show the latest run, the run count and the range.</p>
     </section>
 
     <section class="charts-stack">
@@ -2233,7 +2243,7 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
 
     <footer>
       Beelink · AMD Ryzen AI 9 HX 470 · 32 GiB installed · blocks on Crucial 1 TB · chainstate on Samsung 990 PRO 2 TB.
-      Options shared by every run: <code>{html.escape(" ".join(common_flags))}</code>. Each profile sets <code>-dbcache</code>; extra options appear under each binary.
+      Options shared by every run: <code>{html.escape(" ".join(common_flags))}</code>. Each profile sets <code>-dbcache</code> and <code>-par</code>, and <code>-prevoutfetchthreads</code> to match where the binary supports it; extra options appear under each binary.
     </footer>
   </div>
   <script>
@@ -2291,19 +2301,26 @@ def publish(base=Path("/srv/bench"), output=None):
     # An experiment under /srv/bench/NAME publishes its page under /NAME/.
     output = output or Path("/srv/bench-public") / base.relative_to("/srv/bench")
     with (base / "profiles.tsv").open(newline="") as f:
+        listed = [row["profile"] for row in csv.DictReader(f, delimiter="\t")]
+        f.seek(0)
         profile = next(csv.DictReader(f, delimiter="\t"))
     successes = load_results(base)
     failures = load_failed_runs(base, int(profile["stop_height"]))
     series = chart_series(successes + failures)
     branches, latest, failed = index_runs(successes, failures, series)
     profiles = {r["profile"]: r for r in (*latest.values(), *failed.values())}
-    PROFILE_ORDER[:] = sorted(profiles, key=lambda name: -int(profiles[name]["dbcache"]))
+    # Listed profiles keep their file order, so an experiment can lay out its
+    # grid. One-off profiles follow, largest cache first.
+    PROFILE_ORDER[:] = [name for name in listed if name in profiles] + sorted(
+        (name for name in profiles if name not in listed), key=lambda name: -int(profiles[name]["dbcache"]))
     PROFILE_TITLES.clear()
     one_storage = len({row["storage"] for row in profiles.values()}) == 1
     for name, row in profiles.items():
         storage = "" if one_storage else f'{row["storage"].upper()} | '
         cap = "" if row["mem_max"] == "none" else f', {row["mem_max"]} memory cap'
-        PROFILE_TITLES[name] = f'{storage}dbcache={row["dbcache"]} MiB{cap}'
+        cpus = run_cpus(base, row)
+        pinned = "" if cpus == "all" else f", CPUs {cpus}"
+        PROFILE_TITLES[name] = f'{storage}dbcache={row["dbcache"]} MiB{cap}{pinned}, -par={row["par"]}'
     output.mkdir(parents=True, exist_ok=True)
     # Finish the report before exposing it, with the HTML replaced last.
     with TemporaryDirectory(dir=output) as temp:
