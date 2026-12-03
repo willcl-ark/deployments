@@ -1,0 +1,7 @@
+profile	storage	dbcache	mem_max	cpus	par	stop_height
+8g-4c	ssd	4000	8G	0-3	4	950000
+8g-8c	ssd	4000	8G	0-7	8	950000
+8g-12c	ssd	4000	8G	0-11	12	950000
+16g-4c	ssd	4000	16G	0-3	4	950000
+16g-8c	ssd	4000	16G	0-7	8	950000
+16g-12c	ssd	4000	16G	0-11	12	950000

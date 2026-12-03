@@ -6,8 +6,8 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-RUNS = Path("/srv/bench/runs")
-REPORT = Path("/srv/bench-public/index.html")
+WORKSPACE = Path("/srv/bench")
+PUBLIC = Path("/srv/bench-public")
 
 
 def active_target(run):
@@ -52,11 +52,11 @@ def last_sample(run):
 
 
 def read_status():
-    try:
-        mtime = REPORT.stat().st_mtime
-    except FileNotFoundError:
-        mtime = 0
-    for run in sorted(RUNS.glob("*"), reverse=True):
+    # Each page reloads when any report changes, so one value serves them all.
+    reports = [*PUBLIC.glob("index.html"), *PUBLIC.glob("*/index.html")]
+    mtime = max((report.stat().st_mtime for report in reports), default=0)
+    runs = [*WORKSPACE.glob("runs/*"), *WORKSPACE.glob("*/runs/*")]
+    for run in sorted(runs, key=lambda run: run.name, reverse=True):
         if (run / "result.tsv").exists():
             continue
         target = active_target(run)

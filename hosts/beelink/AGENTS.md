@@ -74,6 +74,17 @@ them. To run some profiles only, pass them after the repository, for example
 `just queue master "$sha" https://github.com/bitcoin/bitcoin "ssd-4000 ssd-450"`.
 Start full runs only through the queue. A NixOS switch starts the worker, and
 `run_matrix.sh` started by hand would contend with it for the benchmark lock.
+
+Experiments that don't fit the standing profiles get their own directory.
+`experiments/NAME/profiles.tsv` here becomes `/srv/bench/NAME/profiles.tsv`,
+with that experiment's `runs/`, `results.tsv`, `commentary.md` and
+`chart_notes.md` beside it, and its page at https://benchmarks.fish.foo/NAME/.
+Queue into one by naming it after the profiles, for example
+`just queue master "$sha" https://github.com/bitcoin/bitcoin "" resources`.
+`resources` measures `-dbcache=4000` under 8G and 16G caps on 4, 8 and 12
+cores. Every cell keeps the four Zen 5 cores (CPUs 0-3) and adds Zen 5c cores
+(CPUs 4-11), one thread per core, with `-par` and `-prevoutfetchthreads` equal
+to the core count.
 The Ryzen AI 9 HX 470 has 32 GiB installed, of which 4 GiB is reserved for
 graphics. `run_one.sh` sets `-prevoutfetchthreads` to the profile's `par` and
 enables `-connectwindow=64` when the binary supports them. Give changed flags a distinct series label.
@@ -135,4 +146,5 @@ regenerate between measurements.
 
 ```sh
 ssh will@beelink '/run/current-system/sw/bin/python3 /srv/bench/publish.py'
+ssh will@beelink '/run/current-system/sw/bin/python3 /srv/bench/publish.py /srv/bench/resources'
 ```

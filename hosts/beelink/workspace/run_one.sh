@@ -5,9 +5,12 @@
 #   SKIP_PLOT=1        Skip regenerating charts after this run
 #   SMOKE=1            Do not append to results.tsv (also automatic if stop_height != 950000)
 #   KEEP_DATA=1        Keep chainstate datadir after a successful run
+#   PROFILE=name       Profile name for the run (default <storage>-<dbcache>)
+#   EXPERIMENT_DIR=... Record runs and results.tsv there instead of /srv/bench
 set -euo pipefail
 
 BASE=/srv/bench
+EXPERIMENT_DIR=${EXPERIMENT_DIR:-$BASE}
 BLOCKS=/mnt/data/bitcoin
 SEED_INDEX=/mnt/data/seed-index
 
@@ -30,7 +33,9 @@ SMOKE=${SMOKE:-0}
 SKIP_PLOT=${SKIP_PLOT:-0}
 KEEP_DATA=${KEEP_DATA:-0}
 
-[[ "$BRANCH" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Invalid series label" >&2; exit 1; }
+PROFILE=${PROFILE:-$STORAGE-$DBCACHE}
+
+[[ "$BRANCH" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ && "$PROFILE" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Invalid series or profile label" >&2; exit 1; }
 [[ "$STORAGE" == ssd && "$DBCACHE" =~ ^[1-9][0-9]*$ && "$CPUS" =~ ^(all|[0-9][0-9,-]*)$ && "$PAR" =~ ^[1-9][0-9]*$ && "$STOP" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid storage, dbcache, CPUs, threads or height" >&2; exit 1; }
 mountpoint -q /mnt/data || { echo "Missing benchmark input disk" >&2; exit 1; }
 
@@ -51,7 +56,7 @@ BLK_MAJMIN=$(disk_id "$BLOCKS")
 
 [ -f "$SEED_INDEX/CURRENT" ] && [ -f "$BLOCKS/blocks/blk00000.dat" ] || { echo "Incomplete reference corpus" >&2; exit 1; }
 test -s /mnt/data/corpus-id || { echo "Missing corpus-id" >&2; exit 1; }
-mkdir -p "$BASE/runs"
+mkdir -p "$EXPERIMENT_DIR/runs"
 
 # Serialize runs with flock so no two benchmarks ever overlap.
 exec 9>"$BASE/.lock"
@@ -65,13 +70,12 @@ if pgrep -x 'bitcoind|bitcoin-node' >/dev/null 2>&1; then
     exit 1
 fi
 
-PROFILE="${STORAGE}-${DBCACHE}"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 RUN_ID="${TS}-${BRANCH}-${PROFILE}"
 if [ "$STOP" != "950000" ] || [ "$SMOKE" = "1" ]; then
     RUN_ID="${RUN_ID}-h${STOP}"
 fi
-RUN_DIR="$BASE/runs/$RUN_ID"
+RUN_DIR="$EXPERIMENT_DIR/runs/$RUN_ID"
 mkdir "$RUN_DIR"
 DATA_DIR="$RUN_DIR/data"
 mkdir -p "$DATA_DIR/blocks" "$DATA_DIR/input/blocks"
@@ -376,10 +380,10 @@ echo -e "$ROW"
 gzip -f "$RUN_DIR/debug.log"
 
 if [ "$RC" = "0" ] && [ "$END_HEIGHT" -ge "$STOP" ] && [ "$STOP" = "950000" ] && [ "$SMOKE" != "1" ]; then
-    if [ ! -f "$BASE/results.tsv" ]; then
-        printf "%b\n" "$HEADER" > "$BASE/results.tsv"
+    if [ ! -f "$EXPERIMENT_DIR/results.tsv" ]; then
+        printf "%b\n" "$HEADER" > "$EXPERIMENT_DIR/results.tsv"
     fi
-    printf "%b\n" "$ROW" >> "$BASE/results.tsv"
+    printf "%b\n" "$ROW" >> "$EXPERIMENT_DIR/results.tsv"
     if [ "$KEEP_DATA" != "1" ]; then
         rm -rf -- "$DATA_DIR"
     fi
@@ -392,7 +396,7 @@ else
 fi
 
 if [ "$SKIP_PLOT" != "1" ] && [ "$STOP" = "950000" ] && [ "$SMOKE" != "1" ]; then
-    /run/current-system/sw/bin/python3 "$BASE/publish.py"
+    /run/current-system/sw/bin/python3 "$BASE/publish.py" "$EXPERIMENT_DIR"
 fi
 [ "$END_HEIGHT" -ge "$STOP" ] || exit 1
 exit "$RC"

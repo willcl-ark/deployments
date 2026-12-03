@@ -15,10 +15,12 @@
 #   PROFILES="ssd-24000"   Restrict to a subset of profiles from profiles.tsv
 #   FORCE=1                         Re-run even if (branch, profile) already has a successful row in results.tsv
 #   STOP=950000                     Override stop height (non-950000 runs are treated as smoke tests)
+#   EXPERIMENT_DIR=/srv/bench/x     Read profiles.tsv and record runs and results.tsv there instead
 set -euo pipefail
 
 BASE=/srv/bench
-PROFILES_FILE="$BASE/profiles.tsv"
+EXPERIMENT_DIR=${EXPERIMENT_DIR:-$BASE}
+PROFILES_FILE="$EXPERIMENT_DIR/profiles.tsv"
 FORCE=${FORCE:-0}
 STOP_OVERRIDE=${STOP:-}
 FILTER_PROFILES=${PROFILES:-}
@@ -44,8 +46,8 @@ done
 
 already_done() {
     local branch="$1" profile="$2"
-    [ -f "$BASE/results.tsv" ] || return 1
-    awk -F'\t' -v b="$branch" -v p="$profile" 'NR>1 && $2==b && $4==p && $9==0 {found=1} END{exit !found}' "$BASE/results.tsv"
+    [ -f "$EXPERIMENT_DIR/results.tsv" ] || return 1
+    awk -F'\t' -v b="$branch" -v p="$profile" 'NR>1 && $2==b && $4==p && $9==0 {found=1} END{exit !found}' "$EXPERIMENT_DIR/results.tsv"
 }
 
 profile_selected() {
@@ -75,7 +77,7 @@ while IFS=$'\t' read -r profile storage dbcache mem_max cpus par stop_height; do
         echo "=================================================================="
         echo "[$(date -u +%H:%M:%SZ)] Matrix cell: branch=$branch profile=$profile (storage=$storage dbcache=$dbcache mem_max=$mem_max cpus=$cpus par=$par stop=$use_stop)"
         echo "=================================================================="
-        "$BASE/run_one.sh" "$branch" "$bin" "$storage" "$dbcache" "$mem_max" "$cpus" "$par" "$use_stop" || {
+        PROFILE="$profile" EXPERIMENT_DIR="$EXPERIMENT_DIR" "$BASE/run_one.sh" "$branch" "$bin" "$storage" "$dbcache" "$mem_max" "$cpus" "$par" "$use_stop" || {
             rc=$?
             status=$rc
             echo "[$(date -u +%H:%M:%SZ)] WARNING: run failed for branch=$branch profile=$profile (rc=$rc); continuing matrix" >&2

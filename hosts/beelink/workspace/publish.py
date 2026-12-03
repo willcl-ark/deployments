@@ -1897,8 +1897,8 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
     if commentary_path.exists():
         commentary_html = render_markdown_to_html(commentary_path.read_text())
 
-    commentary_link = '<a href="/commentary.md">commentary.md</a>' if commentary_path.exists() else ""
-    results_link = '<a href="/results.tsv">results.tsv</a>' if (base / "results.tsv").exists() else ""
+    commentary_link = '<a href="commentary.md">commentary.md</a>' if commentary_path.exists() else ""
+    results_link = '<a href="results.tsv">results.tsv</a>' if (base / "results.tsv").exists() else ""
     analysis_section = f"""
     <details class="card analysis-toggle" id="analysis">
       <summary class="analysis-summary">
@@ -2287,7 +2287,9 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
     (charts / "index.html").write_text(doc)
 
 
-def publish(base=Path("/srv/bench"), output=Path("/srv/bench-public")):
+def publish(base=Path("/srv/bench"), output=None):
+    # An experiment under /srv/bench/NAME publishes its page under /NAME/.
+    output = output or Path("/srv/bench-public") / base.relative_to("/srv/bench")
     with (base / "profiles.tsv").open(newline="") as f:
         profile = next(csv.DictReader(f, delimiter="\t"))
     successes = load_results(base)

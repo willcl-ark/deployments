@@ -9,6 +9,8 @@ let
   benchQueue = pkgs.writeShellScriptBin "bench-queue" ''
     exec ${pkgs.python3}/bin/python3 ${./queue.py} "$@"
   '';
+  # Each experiment has its own profiles, results and page under its name.
+  experiments = builtins.attrNames (builtins.readDir ./experiments);
   benchmarkPython = pkgs.python3.withPackages (ps: [
     ps.matplotlib
     ps.numpy
@@ -82,7 +84,11 @@ in
   ]
   ++ map (name: "L+ /srv/bench/${name} - - - - ${./workspace}/${name}") (
     builtins.attrNames (builtins.readDir ./workspace)
-  );
+  )
+  ++ lib.concatMap (name: [
+    "d /srv/bench/${name} 0755 will users -"
+    "L+ /srv/bench/${name}/profiles.tsv - - - - ${./experiments}/${name}/profiles.tsv"
+  ]) experiments;
 
   systemd.user.services.bench-queue = {
     description = "Run queued Bitcoin Core benchmarks";
@@ -105,7 +111,10 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = "will";
-      ExecStart = "${benchmarkPython}/bin/python3 ${./workspace}/publish.py";
+      ExecStart = [
+        "${benchmarkPython}/bin/python3 ${./workspace}/publish.py"
+      ]
+      ++ map (name: "${benchmarkPython}/bin/python3 ${./workspace}/publish.py /srv/bench/${name}") experiments;
       RemainAfterExit = true;
     };
   };
@@ -140,6 +149,7 @@ in
       locations."= /api/status.json".proxyPass = "http://127.0.0.1:8081";
       locations."= /results.tsv".alias = "/srv/bench/results.tsv";
       locations."= /commentary.md".alias = "/srv/bench/commentary.md";
+      locations."~ ^/(${lib.concatStringsSep "|" experiments})/(results\\.tsv|commentary\\.md)$".alias = "/srv/bench/$1/$2";
     };
   };
 
