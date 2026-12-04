@@ -247,11 +247,11 @@
     "nero-dnsseedrs": {
       "flake": false,
       "locked": {
-        "lastModified": 1795793687,
-        "narHash": "sha256-e3n7dP+790SqakiOQ6fGO5WsQ/BY5bsVbH4VoTVYuG4=",
+        "lastModified": 1796372876,
+        "narHash": "sha256-mCmPR4sQZmQ8PVFnPbOr0J5ExtMYpI2m93tbX+I22UM=",
         "owner": "willcl-ark",
         "repo": "dnsseedrs",
-        "rev": "1de56a6910cbb186c24cf3022667b590226d3483",
+        "rev": "7bd36b7046b65c036a280fe2464ac70c23494ea7",
         "type": "github"
       },
       "original": {
