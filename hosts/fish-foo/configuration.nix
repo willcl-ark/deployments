@@ -9,8 +9,8 @@ let
   dnsMonitor = pkgs.fetchFromGitHub {
     owner = "willcl-ark";
     repo = "dns-monitor";
-    rev = "7d51c81fcbf4d1b97cd712b589162f4cd016bba1";
-    hash = "sha256-vwyDxMYqzxeW5bbW8QUq+UbAOjiTdsRlfQApE6eu5hQ=";
+    rev = "261523469b101b4bb4491888bd53530db9500a03";
+    hash = "sha256-Jcsj3/FbThH29sx+BuzM1fbI5LIaT+STH9A0DlEff+M=";
   };
   dnsMonitorPython = pkgs.python312.withPackages (pythonPackages: [
     pythonPackages.dnspython
