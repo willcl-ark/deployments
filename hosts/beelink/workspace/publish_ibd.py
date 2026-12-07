@@ -116,9 +116,9 @@ def plot_total_time(charts: Path, rows, colors):
     shut_m = np.array(shut_m)
 
     ax.barh(y, header_m, color="#94a3b8", label="Header sync")
-    ax.barh(y, sync_m, left=header_m, color=[colors[series_name(r)] for r in rows], label="Block sync (net)")
-    ax.barh(y, flush_m, left=header_m + sync_m, color="#f59e0b", label="Periodic flushes")
-    ax.barh(y, shut_m, left=header_m + sync_m + flush_m, color="#64748b", label="Shutdown flush")
+    ax.barh(y, sync_m, left=header_m, color="#3b82f6", label="Block sync (net)")
+    ax.barh(y, flush_m, left=header_m + sync_m, color="#ef4444", label="Periodic flushes")
+    ax.barh(y, shut_m, left=header_m + sync_m + flush_m, color="#475569", label="Shutdown flush")
 
     max_m = float(np.max(header_m + sync_m + flush_m + shut_m)) if len(rows) else 1.0
     for i, r in enumerate(rows):
@@ -135,10 +135,10 @@ def plot_total_time(charts: Path, rows, colors):
     ax.set_yticklabels(labels, fontsize=9)
     ax.invert_yaxis()
     ax.set_xlabel("Elapsed time (minutes)")
-    ax.set_xlim(0, max_m * 1.38)
-    ax.set_title("Live P2P IBD Time Breakdown (0 -> 850,000)")
+    ax.set_xlim(0, max_m * 1.42)
+    ax.set_title("Live P2P IBD Time Breakdown (0 -> 850,000)", pad=28)
     ax.grid(axis="x", linestyle="--", alpha=0.35)
-    ax.legend(loc="lower right", frameon=True, fontsize=8.5)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=4, frameon=False, fontsize=8.5)
     fig.tight_layout()
     fig.savefig(charts / "01_total_time.png", dpi=150)
     plt.close(fig)
