@@ -27,3 +27,25 @@ services:
 # Log into the benchmark workspace.
 ssh:
     ssh -t -F "$HOME/.ssh/config" will@beelink 'cd /srv/bench && exec "$SHELL" -l'
+
+# Extract compact stats from a completed live IBD run on runner-root, import into Beelink, and republish /ibd/.
+import-ibd label branch="ibd-net-opt" remote="runner-root" run_dir="/root/ibd-net-opt" blocks_dir="/data/ibd-net-opt/blocks" profile="runner-1g" link_mbps="1000" stop_height="850000":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp_json=$(mktemp /tmp/ibd-stats-XXXXXX.json)
+    trap 'rm -f "$tmp_json"' EXIT
+    blocks_bytes=$(ssh -F "$HOME/.ssh/config" {{ quote(remote) }} "du -sb {{ blocks_dir }} | cut -f1")
+    blocks_gib=$(python3 -c "print(f'{int($blocks_bytes) / (1024**3):.2f}')")
+    ssh -F "$HOME/.ssh/config" {{ quote(remote) }} \
+      "python3 - --log {{ run_dir }}/datadir/debug.log --results {{ run_dir }}/results.txt \
+        --label {{ quote(label) }} --branch {{ quote(branch) }} --profile {{ quote(profile) }} \
+        --host {{ quote(remote) }} --link-mbps {{ quote(link_mbps) }} \
+        --stop-height {{ quote(stop_height) }} --blocks-gib $blocks_gib" \
+      < "{{ justfile_directory() }}/workspace/import_ibd_run.py" > "$tmp_json"
+    ssh -F "$HOME/.ssh/config" will@beelink \
+      '/run/current-system/sw/bin/python3 /srv/bench/import_ibd_run.py --from-json /dev/stdin --import-into /srv/bench/ibd && /run/current-system/sw/bin/python3 /srv/bench/publish.py /srv/bench/ibd' \
+      < "$tmp_json"
+
+# Regenerate the live P2P IBD dashboard page on Beelink.
+publish-ibd:
+    ssh -F "$HOME/.ssh/config" will@beelink '/run/current-system/sw/bin/python3 /srv/bench/publish.py /srv/bench/ibd'

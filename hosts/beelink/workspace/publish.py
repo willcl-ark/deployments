@@ -2423,6 +2423,10 @@ def write_html_report(base: Path, charts: Path, branches, latest, failed, succes
 
 
 def publish(base=Path("/srv/bench/baseline"), output=None):
+    kind_path = base / "kind"
+    if kind_path.exists() and kind_path.read_text().strip() == "live-ibd":
+        import publish_ibd
+        return publish_ibd.publish(base, output)
     # The baseline is the site root, and any other experiment publishes under /NAME/.
     output = output or Path("/srv/bench-public") / ("" if base.name == "baseline" else base.name)
     with (base / "profiles.tsv").open(newline="") as f:

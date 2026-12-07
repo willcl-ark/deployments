@@ -160,3 +160,31 @@ headings. After editing, regenerate that page between measurements.
 ```sh
 ssh will@beelink '/run/current-system/sw/bin/python3 /srv/bench/publish.py /srv/bench/baseline'
 ```
+
+## Live P2P IBD experiment (`ibd`)
+
+Live mainnet P2P IBD runs (such as `0 -> 850,000` on `runner-root`) publish under
+`https://benchmarks.fish.foo/ibd/` via `experiments/ibd/` (`kind = live-ibd`),
+`workspace/import_ibd_run.py`, and `workspace/publish_ibd.py`. `publish.py`
+delegates to `publish_ibd.py` automatically when `kind` contains `live-ibd`.
+
+To benchmark a new build and add it to the `ibd` charts:
+
+1. Start from an empty datadir and blocksdir on `runner-root` (wipe `peers.dat`
+   and `anchors.dat` too) and run with `-debug=net -debug=coindb -debug=bench
+   -logthreadnames=1 -logtimemicros=1 -shrinkdebugfile=0` and a `results.txt`
+   recording `start`, `commit`, `end`, `elapsed_seconds`, and `exit_code`.
+2. Before wiping `debug.log` after completion, run from this directory:
+
+```sh
+just import-ibd <label> <branch>
+```
+
+That streams `workspace/import_ibd_run.py` to `runner-root`, extracts a compact
+`ibd_stats.json` (~40 KB, per-25k-block windows, peer ramp, top peer byte share,
+stalls/hedges/pauses, `[bench]` connect times, and `[coindb]` flushes), imports
+it into `/srv/bench/ibd/runs/<run_id>/ibd_stats.json` plus
+`/srv/bench/ibd/results.tsv` on Beelink, and republishes `/srv/bench-public/ibd/`.
+
+Edit `/srv/bench/ibd/commentary.md` or `/srv/bench/ibd/chart_notes.md` and run
+`just publish-ibd` to refresh narrative notes without re-importing.
