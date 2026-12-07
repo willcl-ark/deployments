@@ -371,13 +371,17 @@ def write_summary_md(charts: Path, rows):
         lines.append("No completed runs imported yet.\n")
         (charts / "summary.md").write_text("\n".join(lines))
         return
-    lines.append("| Run | Profile | IBD Time | Wall Time | Header | Avg Mbps | Peak 25k Mbps | Block-Relay Ramp | Stalls / Hedges / Pauses | Flushes |")
-    lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    lines.append("| Run | Profile | IBD Time | Net IBD (excl. flush) | Wall Time | Header | Avg Mbps | Peak 25k Mbps | Block-Relay Ramp | Stalls / Hedges / Pauses | Flushes |")
+    lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for r in rows:
+        ibd_s = _f(r.get("ibd_s"), 0.0)
+        flush_s = _f(r.get("flush_s"), 0.0)
+        net_ibd_s = max(0.0, ibd_s - flush_s) if ibd_s else None
         ramp = f"{fmt_duration(_f(r.get('ramp_block1_s')))} -> {fmt_duration(_f(r.get('ramp_block_all_s')))}"
-        fl = f"{_i(r.get('flushes'))} ({_f(r.get('flush_s'), 0.0):.1f}s)"
+        fl = f"{_i(r.get('flushes'))} ({flush_s:.1f}s)"
         lines.append(
             f"| `{series_name(r)}` | `{r.get('profile', '')}` | {fmt_duration(_f(r.get('ibd_s')))} | "
+            f"{fmt_duration(net_ibd_s)} | "
             f"{fmt_duration(_f(r.get('wall_s')))} | {fmt_duration(_f(r.get('header_s')))} | "
             f"{_f(r.get('avg_mbps'), 0.0):.0f} | {_f(r.get('peak_25k_mbps'), 0.0):.0f} | {ramp} | "
             f"{_i(r.get('stalls'))} / {_i(r.get('hedges'))} / {_i(r.get('pauses'))} | {fl} |"
@@ -391,16 +395,29 @@ def build_auto_snapshot(rows, stats_map):
     for r in rows:
         name = series_name(r)
         st = stats_map.get(r["run_id"])
+        ibd_s = _f(r.get("ibd_s"), 0.0)
+        flush_s = _f(r.get("flush_s"), 0.0)
+        shutdown_s = _f(r.get("shutdown_s"), 0.0)
+        net_ibd_s = max(0.0, ibd_s - flush_s)
         bullets = [
-            f"IBD <code>0 &rarr; {html.escape(str(r.get('height', '')))}</code> in <strong>{fmt_duration(_f(r.get('ibd_s')))}</strong> (wall <strong>{fmt_duration(_f(r.get('wall_s')))}</strong>, header sync {fmt_duration(_f(r.get('header_s')))}, shutdown {fmt_duration(_f(r.get('shutdown_s')))}).",
+            f"IBD <code>0 &rarr; {html.escape(str(r.get('height', '')))}</code> in <strong>{fmt_duration(ibd_s)}</strong> (net excl. mid-IBD flushes: <strong>{fmt_duration(net_ibd_s)}</strong>; wall <strong>{fmt_duration(_f(r.get('wall_s')))}</strong>, headers {fmt_duration(_f(r.get('header_s')))}, flushes+shutdown {fmt_duration(flush_s + shutdown_s)}).",
             f"Volume <strong>{_f(r.get('blocks_GiB'), 0.0):.1f} GiB</strong>, average <strong>{_f(r.get('avg_mbps'), 0.0):.0f} Mbps</strong> (peak 25k window {_f(r.get('peak_25k_mbps'), 0.0):.0f} Mbps on {_i(r.get('link_mbps'), 1000)} Mbps link).",
             f"P2P events: <strong>{_i(r.get('stalls')):,}</strong> stalls ({_i(r.get('stall_disc'))} stall disconnects), <strong>{_i(r.get('hedges')):,}</strong> hedges, <strong>{_i(r.get('pauses')):,}</strong> slow-peer pauses.",
         ]
+        if st and st.get("peer_quality"):
+            pq = st["peer_quality"]
+            bullets.append(
+                f"Peer cohort: <strong>{pq['downloading_peers']}</strong> active peers "
+                f"(<strong>{pq['peers_ge_50mbps']}</strong> &ge;50 Mbps, <strong>{pq['peers_lt_10mbps']}</strong> &lt;10 Mbps, "
+                f"median <strong>{pq['median_peer_mbps']:.0f} Mbps</strong>, top-3 share <strong>{pq['top3_share_pct']:.0f}%</strong>)."
+            )
         if st and st.get("top_peers"):
             top = st["top_peers"][0]
             tot = max(st.get("total_rx_gb", 0.0), 0.001)
+            top3_pct = 100.0 * sum(p["rx_gb"] for p in st["top_peers"][:3]) / tot
+            extra = f" (top-3: {top3_pct:.0f}%)" if not st.get("peer_quality") else ""
             bullets.append(
-                f"Top peer: <code>peer={top['peer']}</code> ({html.escape(top['type'])}) supplied <strong>{top['rx_gb']:.1f} GB</strong> ({100.0 * top['rx_gb'] / tot:.0f}% of total)."
+                f"Top peer: <code>peer={top['peer']}</code> ({html.escape(top['type'])}) supplied <strong>{top['rx_gb']:.1f} GB</strong> ({100.0 * top['rx_gb'] / tot:.0f}% of total){extra}."
             )
         if st and st.get("summary", {}).get("opencon_ibd_dials"):
             bullets.append(f"Gated parallel IBD dials: <strong>{st['summary']['opencon_ibd_dials']}</strong> attempts.")
@@ -417,6 +434,8 @@ def write_html(base: Path, charts: Path, rows, stats_map):
         name = html.escape(series_name(r))
         flags = html.escape(r.get("flags", ""))
         ibd_s = _f(r.get("ibd_s"))
+        flush_s = _f(r.get("flush_s"), 0.0)
+        net_ibd_s = max(0.0, ibd_s - flush_s) if ibd_s is not None else None
         speedup = ""
         if master_ibd and not series_name(r).startswith("master") and ibd_s:
             speedup = f" <span class='pos'>({master_ibd / ibd_s:.2f}x)</span>"
@@ -428,13 +447,14 @@ def write_html(base: Path, charts: Path, rows, stats_map):
             f"<td><strong><code>{name}</code></strong>{flags_line}</td>"
             f"<td><code>{html.escape(r.get('profile', ''))}</code></td>"
             f"<td class='num'><strong>{fmt_duration(ibd_s)}</strong>{speedup}</td>"
+            f"<td class='num'>{fmt_duration(net_ibd_s)}</td>"
             f"<td class='num'>{fmt_duration(_f(r.get('wall_s')))}</td>"
             f"<td class='num'>{fmt_duration(_f(r.get('header_s')))}</td>"
             f"<td class='num'>{_f(r.get('avg_mbps'), 0.0):.0f} Mbps</td>"
             f"<td class='num'>{_f(r.get('peak_25k_mbps'), 0.0):.0f} Mbps</td>"
             f"<td class='num'>{ramp_b1} / {ramp_all}</td>"
             f"<td class='num'>{_i(r.get('stalls')):,} / {_i(r.get('hedges')):,} / {_i(r.get('pauses')):,}</td>"
-            f"<td class='num'>{_i(r.get('flushes'))} ({_f(r.get('flush_s'), 0.0):.1f}s)</td>"
+            f"<td class='num'>{_i(r.get('flushes'))} ({flush_s:.1f}s)</td>"
             f"</tr>"
         )
 
@@ -442,7 +462,7 @@ def write_html(base: Path, charts: Path, rows, stats_map):
       <div class="table-wrap">
         <table>
           <thead><tr>
-            <th>Revision</th><th>Profile</th><th class="num">IBD (0&rarr;850k)</th><th class="num">Wall</th>
+            <th>Revision</th><th>Profile</th><th class="num">IBD (0&rarr;850k)</th><th class="num">Net IBD</th><th class="num">Wall</th>
             <th class="num">Headers</th><th class="num">Avg RX</th><th class="num">Peak 25k RX</th>
             <th class="num">1st / All Block-Relay</th><th class="num">Stalls / Hedges / Pauses</th>
             <th class="num">Flushes</th>

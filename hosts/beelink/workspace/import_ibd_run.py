@@ -129,6 +129,9 @@ def extract_stats(
     active_full: set[int] = set()
     active_block: set[int] = set()
     peer_rx_bytes: defaultdict[int, int] = defaultdict(int)
+    peer_rx_blocks: defaultdict[int, int] = defaultdict(int)
+    peer_first_rx: dict[int, float] = {}
+    peer_last_rx: dict[int, float] = {}
     peer_ramp_events: list[tuple[float, int, int]] = []
     ramp_full8_s: float | None = None
     ramp_block1_s: float | None = None
@@ -216,6 +219,10 @@ def extract_stats(
                     pid = int(m_rx.group(2))
                     total_rx_bytes += nbytes
                     peer_rx_bytes[pid] += nbytes
+                    peer_rx_blocks[pid] += 1
+                    if pid not in peer_first_rx:
+                        peer_first_rx[pid] = ts
+                    peer_last_rx[pid] = ts
                     win_rx_bytes[cur_win] += nbytes
             elif "Stall started" in line:
                 stalls_total += 1
@@ -352,13 +359,41 @@ def extract_stats(
             ev_idx += 1
         peer_ramp.append({"t_s": t_grid, "full": cur_f, "block": cur_b})
 
+    def peer_active_mbps(pid: int) -> float:
+        span = max(1.0, peer_last_rx.get(pid, 0.0) - peer_first_rx.get(pid, 0.0))
+        return (peer_rx_bytes[pid] * 8.0) / span / 1e6
+
     top_peers = []
     for pid, rxb in sorted(peer_rx_bytes.items(), key=lambda kv: kv[1], reverse=True)[:15]:
         top_peers.append({
             "peer": pid,
             "type": peer_types.get(pid, "unknown"),
             "rx_gb": round(rxb / 1e9, 3),
+            "avg_mbps": round(peer_active_mbps(pid), 1),
         })
+
+    active_peer_rates = sorted(
+        peer_active_mbps(pid)
+        for pid, nblk in peer_rx_blocks.items()
+        if nblk >= 10
+    )
+    if active_peer_rates:
+        mid = len(active_peer_rates) // 2
+        median_peer_mbps = (
+            active_peer_rates[mid]
+            if len(active_peer_rates) % 2 == 1
+            else 0.5 * (active_peer_rates[mid - 1] + active_peer_rates[mid])
+        )
+    else:
+        median_peer_mbps = 0.0
+    top3_bytes = sum(rxb for _, rxb in sorted(peer_rx_bytes.items(), key=lambda kv: kv[1], reverse=True)[:3])
+    peer_quality = {
+        "downloading_peers": len(active_peer_rates),
+        "peers_ge_50mbps": sum(1 for pid, rxb in peer_rx_bytes.items() if rxb >= 100_000_000 and peer_active_mbps(pid) >= 50.0),
+        "peers_lt_10mbps": sum(1 for r in active_peer_rates if r < 10.0),
+        "median_peer_mbps": round(median_peer_mbps, 1),
+        "top3_share_pct": round((100.0 * top3_bytes / total_rx_bytes) if total_rx_bytes > 0 else 0.0, 1),
+    }
 
     if blocks_gib is None:
         blocks_gib = total_rx_bytes / (1024 ** 3)
@@ -405,6 +440,7 @@ def extract_stats(
         "windows": windows,
         "peer_ramp": peer_ramp,
         "top_peers": top_peers,
+        "peer_quality": peer_quality,
         "flushes": flushes,
         "gap_hist": dict(gap_hist),
         "summary": {
