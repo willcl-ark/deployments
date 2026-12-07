@@ -425,6 +425,128 @@ def build_auto_snapshot(rows, stats_map):
     return items
 
 
+def render_commit_graph_html(base: Path, rows) -> str:
+    graph_path = base / "commit_graph.json"
+    if not graph_path.exists():
+        return ""
+    try:
+        data = json.loads(graph_path.read_text())
+    except Exception:
+        return ""
+    lanes = data.get("lanes", [])
+    commits = data.get("commits", [])
+    if not lanes or not commits:
+        return ""
+
+    # Map short/full commit SHAs to best imported benchmark run
+    run_by_sha = {}
+    for r in rows:
+        sha = (r.get("commit") or "").strip()
+        if not sha:
+            continue
+        for prefix_len in (7, 11, len(sha)):
+            run_by_sha[sha[:prefix_len]] = r
+
+    row_h = 32
+    lane_w = 24
+    pad_x = 16
+    svg_w = pad_x * 2 + lane_w * max(1, len(lanes) - 1)
+    svg_h = row_h * len(commits)
+
+    sha_to_idx = {c["sha"]: i for i, c in enumerate(commits)}
+    lane_colors = [l.get("color", "#58a6ff") for l in lanes]
+
+    svg_edges = []
+    svg_nodes = []
+
+    for i, c in enumerate(commits):
+        lane = c.get("lane", 0)
+        cx = pad_x + lane * lane_w
+        cy = i * row_h + row_h // 2
+        color = lane_colors[lane % len(lane_colors)]
+
+        parent_sha = c.get("parent")
+        if parent_sha and parent_sha in sha_to_idx:
+            pi = sha_to_idx[parent_sha]
+            plane = commits[pi].get("lane", 0)
+            px = pad_x + plane * lane_w
+            py = pi * row_h + row_h // 2
+            if plane == lane:
+                svg_edges.append(
+                    f'<line x1="{cx}" y1="{cy}" x2="{px}" y2="{py}" stroke="{color}" stroke-width="2.5" stroke-linecap="round"/>'
+                )
+            else:
+                # Smooth GitKraken-style cubic bezier branch merge/fork
+                bend_y = py - row_h * 0.75
+                svg_edges.append(
+                    f'<path d="M {cx} {cy} L {cx} {bend_y:.1f} C {cx} {py:.1f}, {px} {bend_y:.1f}, {px} {py}" '
+                    f'fill="none" stroke="{color}" stroke-width="2.5" stroke-linecap="round"/>'
+                )
+
+    for i, c in enumerate(commits):
+        lane = c.get("lane", 0)
+        cx = pad_x + lane * lane_w
+        cy = i * row_h + row_h // 2
+        color = lane_colors[lane % len(lane_colors)]
+        has_refs = bool(c.get("refs"))
+        r_outer = 6.5 if has_refs else 4.2
+        if has_refs:
+            svg_nodes.append(
+                f'<circle cx="{cx}" cy="{cy}" r="{r_outer}" fill="{color}" stroke="#0d1117" stroke-width="2.2"/>'
+            )
+        else:
+            svg_nodes.append(
+                f'<circle cx="{cx}" cy="{cy}" r="{r_outer}" fill="#0d1117" stroke="{color}" stroke-width="2.2"/>'
+            )
+
+    svg_html = (
+        f'<svg class="cg-svg" width="{svg_w}" height="{svg_h}" viewBox="0 0 {svg_w} {svg_h}" '
+        f'xmlns="http://www.w3.org/2000/svg">{"".join(svg_edges)}{"".join(svg_nodes)}</svg>'
+    )
+
+    row_divs = []
+    for i, c in enumerate(commits):
+        sha = c["sha"]
+        lane = c.get("lane", 0)
+        color = lane_colors[lane % len(lane_colors)]
+        refs = c.get("refs", [])
+        msg = c.get("msg", "")
+        run = run_by_sha.get(sha) or run_by_sha.get(sha[:11]) or run_by_sha.get(sha[:7])
+
+        pills_html = "".join(
+            f'<span class="cg-ref" style="border-color:{color};color:{color};background:{color}1a">{html.escape(ref)}</span>'
+            for ref in refs
+        )
+        run_badge = ""
+        if run:
+            ibd_str = fmt_duration(_f(run.get("ibd_s")))
+            mbps_str = f"{_f(run.get('avg_mbps'), 0.0):.0f} Mbps"
+            run_badge = f'<span class="cg-run">{html.escape(ibd_str)} &middot; {html.escape(mbps_str)}</span>'
+        row_cls = "cg-row cg-row-ref" if refs else "cg-row"
+        row_divs.append(
+            f'<div class="{row_cls}" style="height:{row_h}px">'
+            f'<div class="cg-refs">{pills_html}</div>'
+            f'<div class="cg-rail-spacer" style="width:{svg_w}px"></div>'
+            f'<div class="cg-msg"><code class="cg-sha">{html.escape(sha[:7])}</code> '
+            f'<span class="cg-text">{html.escape(msg)}</span>{run_badge}</div>'
+            f'</div>'
+        )
+
+    return f"""
+    <details class="card analysis-toggle" id="commit-graph" open>
+      <summary class="analysis-summary">
+        <span class="summary-title">Branch &amp; Commit Graph <span class="summary-hint">(click to toggle)</span></span>
+        <span class="meta">Benchmarked tips highlighted with live IBD time</span>
+      </summary>
+      <div class="cg-wrap">
+        <div class="cg-inner">
+          <div class="cg-svg-layer">{svg_html}</div>
+          <div class="cg-rows">{"".join(row_divs)}</div>
+        </div>
+      </div>
+    </details>"""
+
+
 def write_html(base: Path, charts: Path, rows, stats_map):
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     master_ibd = next((_f(r["ibd_s"]) for r in rows if series_name(r).startswith("master")), None)
@@ -515,6 +637,49 @@ def write_html(base: Path, charts: Path, rows, stats_map):
     commentary_html = base_publish.render_markdown_to_html(commentary_path.read_text()) if commentary_path.exists() else ""
     commentary_link = '<a href="commentary.md">commentary.md</a>' if commentary_path.exists() else ""
     results_link = '<a href="results.tsv">results.tsv</a>' if (base / "results.tsv").exists() else ""
+    commit_graph_html = render_commit_graph_html(base, rows)
+
+    cg_css = """
+    .cg-wrap { overflow-x: auto; padding: 12px 14px 14px; }
+    .cg-inner { position: relative; min-width: 760px; }
+    .cg-svg-layer { position: absolute; top: 0; left: 210px; pointer-events: none; z-index: 2; }
+    .cg-rows { position: relative; z-index: 1; }
+    .cg-row {
+      display: flex; align-items: center; gap: 0;
+      border-radius: 5px; padding: 0 8px 0 0;
+      font-size: 0.85rem; line-height: 1.2;
+    }
+    .cg-row:hover { background: rgba(255, 255, 255, 0.035); }
+    .cg-row-ref { background: rgba(255, 255, 255, 0.025); }
+    .cg-refs {
+      width: 210px; flex: 0 0 210px;
+      display: flex; justify-content: flex-end; align-items: center; gap: 5px;
+      padding-right: 6px; box-sizing: border-box;
+    }
+    .cg-ref {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.74rem; font-weight: 600;
+      padding: 2px 7px; border-radius: 999px; border: 1px solid;
+      white-space: nowrap;
+    }
+    .cg-rail-spacer { flex: 0 0 auto; }
+    .cg-msg {
+      flex: 1 1 auto; min-width: 0;
+      display: flex; align-items: center; gap: 8px;
+      padding-left: 8px; white-space: nowrap; overflow: hidden;
+    }
+    .cg-sha { color: var(--muted); font-size: 0.78rem; flex: 0 0 auto; }
+    .cg-text { overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+    .cg-row-ref .cg-text { font-weight: 600; }
+    .cg-run {
+      margin-left: auto; flex: 0 0 auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.74rem; font-weight: 600;
+      color: var(--pos); background: rgba(63, 185, 80, 0.12);
+      border: 1px solid rgba(63, 185, 80, 0.35);
+      padding: 1px 7px; border-radius: 999px;
+    }
+    """
 
     doc = f"""<!doctype html>
 <html lang="en">
@@ -523,7 +688,7 @@ def write_html(base: Path, charts: Path, rows, stats_map):
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bitcoin Core Live P2P IBD Benchmarks ({html.escape(base.name)} experiment)</title>
   <style>
-{base_publish.PAGE_CSS}  </style>
+{base_publish.PAGE_CSS}{cg_css}  </style>
 </head>
 <body>
   <div class="wrap">
@@ -547,6 +712,8 @@ def write_html(base: Path, charts: Path, rows, stats_map):
       {table_html}
       <p class="muted">Runs start from an empty datadir (no <code>peers.dat</code> or <code>anchors.dat</code>) on public mainnet peers. Because live P2P peer draw varies between runs, check the per-peer download share chart alongside wall times.</p>
     </section>
+
+    {commit_graph_html}
 
     <section class="charts-stack">
       {"".join(cards_html) or '<div class="card"><h2>Charts</h2><p class="muted">Charts appear after the first run with <code>ibd_stats.json</code> is imported.</p></div>'}
