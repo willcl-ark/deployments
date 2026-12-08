@@ -429,26 +429,40 @@ def plot_peer_cohort_quality(charts: Path, rows, stats_map, colors):
     ax2.scatter(med_rates, avg_rates, s=110, c=bar_colors, edgecolors="#0f172a", linewidths=1.0, zorder=3)
     x_max = max(med_rates) if med_rates else 50.0
     y_max = max(avg_rates) if avg_rates else 800.0
+    # Place labels centered above each point, flipping below if another point shares a close y-band.
+    order = sorted(range(len(pq_runs)), key=lambda idx: (avg_rates[idx], med_rates[idx]))
+    placed_below = set()
+    for pos, i in enumerate(order):
+        if pos > 0:
+            prev = order[pos - 1]
+            if abs(avg_rates[i] - avg_rates[prev]) < 0.14 * max(y_max, 100.0) and prev not in placed_below:
+                placed_below.add(prev)
     for i, (r, st) in enumerate(pq_runs):
         name = series_name(r)
         top3 = st["peer_quality"].get("top3_share_pct", 0.0)
-        dx = 0.02 * max(x_max, 10.0)
-        dy = 0.03 * max(y_max, 100.0)
-        ha = "left"
-        if med_rates[i] > x_max * 0.72:
-            dx = -dx
+        below = i in placed_below
+        ha = "center"
+        dx_pt = 0
+        if med_rates[i] > x_max * 0.88:
             ha = "right"
+            dx_pt = -4
+        elif med_rates[i] < x_max * 0.12:
+            ha = "left"
+            dx_pt = 4
+        dy_pt = -12 if below else 10
+        va = "top" if below else "bottom"
         ax2.annotate(
             f"{name}\n({avg_rates[i]:.0f} Mbps, top-3: {top3:.0f}%)",
             (med_rates[i], avg_rates[i]),
-            xytext=(med_rates[i] + dx, avg_rates[i] + dy),
+            textcoords="offset points",
+            xytext=(dx_pt, dy_pt),
             ha=ha,
-            va="bottom",
+            va=va,
             fontsize=8.0,
         )
 
-    ax2.set_xlim(0, max(x_max * 1.25, 10.0))
-    ax2.set_ylim(0, max(y_max * 1.22, 100.0))
+    ax2.set_xlim(0, max(x_max * 1.22, 10.0))
+    ax2.set_ylim(0, max(y_max * 1.24, 100.0))
     ax2.set_xlabel("Median active peer throughput (Mbps)  [peer draw quality]")
     ax2.set_ylabel("Achieved run average throughput (Mbps)")
     ax2.set_title("Peer Draw Quality vs Achieved IBD Throughput", pad=12)
