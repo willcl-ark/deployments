@@ -150,6 +150,21 @@ def extract_stats(
     opencon_ibd_dials = 0
     total_rx_bytes = 0
 
+    def drop_active_peer(line: str, rel_s: float) -> None:
+        m_p = RE_PEER.search(line)
+        if not m_p:
+            return
+        pid = int(m_p.group(1))
+        changed = False
+        if pid in active_full:
+            active_full.discard(pid)
+            changed = True
+        if pid in active_block:
+            active_block.discard(pid)
+            changed = True
+        if changed and rel_s <= 1800:
+            peer_ramp_events.append((rel_s, len(active_full), len(active_block)))
+
     with open_log(log_path) as f:
         for line in f:
             m_ts = RE_TS.match(line)
@@ -229,10 +244,11 @@ def extract_stats(
                 win_stalls[cur_win] += 1
             elif "Peer is stalling block download" in line:
                 stall_disc_total += 1
+                drop_active_peer(line, rel_s)
             elif "Pausing IBD block requests from slow peer" in line:
                 pauses_total += 1
                 win_pauses[cur_win] += 1
-            elif "Hedging frontier block" in line:
+            elif "Hedging frontier block" in line or "Hedging block " in line:
                 hedges_total += 1
                 win_hedges[cur_win] += 1
             elif "peer connected:" in line:
@@ -253,19 +269,13 @@ def extract_stats(
                             ramp_block_all_s = rel_s
                     if rel_s <= 1800:
                         peer_ramp_events.append((rel_s, len(active_full), len(active_block)))
-            elif "disconnecting peer=" in line:
-                m_p = RE_PEER.search(line)
-                if m_p:
-                    pid = int(m_p.group(1))
-                    changed = False
-                    if pid in active_full:
-                        active_full.discard(pid)
-                        changed = True
-                    if pid in active_block:
-                        active_block.discard(pid)
-                        changed = True
-                    if changed and rel_s <= 1800:
-                        peer_ramp_events.append((rel_s, len(active_full), len(active_block)))
+            elif (
+                "Cleared nodestate for peer=" in line
+                or "disconnecting peer=" in line
+                or "rotating slow temporary IBD helper peer=" in line
+                or "disconnecting extra " in line
+            ):
+                drop_active_peer(line, rel_s)
             elif "- Connect block:" in line:
                 m_cb = RE_CONNECT_BLK.search(line)
                 if m_cb:
