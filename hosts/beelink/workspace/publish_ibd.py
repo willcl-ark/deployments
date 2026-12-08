@@ -365,6 +365,100 @@ def plot_validation_and_flushes(charts: Path, rows, stats_map, colors):
     plt.close(fig)
 
 
+def plot_peer_cohort_quality(charts: Path, rows, stats_map, colors):
+    pq_runs = [
+        (r, stats_map[r["run_id"]])
+        for r in rows
+        if r["run_id"] in stats_map and stats_map[r["run_id"]].get("peer_quality")
+    ]
+    if not pq_runs:
+        return
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, max(4.2, 0.85 * len(pq_runs) + 1.8)))
+    y = np.arange(len(pq_runs))
+    ylabels = [series_name(r) for r, _ in pq_runs]
+
+    fast_counts = []
+    mid_counts = []
+    slow_counts = []
+    med_rates = []
+    avg_rates = []
+    bar_colors = []
+
+    for r, st in pq_runs:
+        pq = st["peer_quality"]
+        tot = max(0, int(pq.get("downloading_peers", 0)))
+        fast = max(0, int(pq.get("peers_ge_50mbps", 0)))
+        slow = max(0, int(pq.get("peers_lt_10mbps", 0)))
+        mid = max(0, tot - fast - slow)
+        fast_counts.append(fast)
+        mid_counts.append(mid)
+        slow_counts.append(slow)
+        med_rates.append(float(pq.get("median_peer_mbps", 0.0)))
+        avg_rates.append(_f(r.get("avg_mbps"), 0.0))
+        bar_colors.append(colors[series_name(r)])
+
+    fast_arr = np.array(fast_counts)
+    mid_arr = np.array(mid_counts)
+    slow_arr = np.array(slow_counts)
+    tot_arr = fast_arr + mid_arr + slow_arr
+
+    ax1.barh(y, fast_arr, color="#22c55e", edgecolor="white", linewidth=0.6, label="Fast (>= 50 Mbps)")
+    ax1.barh(y, mid_arr, left=fast_arr, color="#3b82f6", edgecolor="white", linewidth=0.6, label="Medium (10-50 Mbps)")
+    ax1.barh(y, slow_arr, left=fast_arr + mid_arr, color="#ef4444", edgecolor="white", linewidth=0.6, label="Slow (< 10 Mbps)")
+
+    for i in range(len(pq_runs)):
+        if fast_arr[i] >= 2:
+            ax1.text(fast_arr[i] / 2.0, i, str(fast_arr[i]), ha="center", va="center", color="white", fontsize=8.5, fontweight="bold")
+        if mid_arr[i] >= 2:
+            ax1.text(fast_arr[i] + mid_arr[i] / 2.0, i, str(mid_arr[i]), ha="center", va="center", color="white", fontsize=8.5, fontweight="bold")
+        if slow_arr[i] >= 2:
+            ax1.text(fast_arr[i] + mid_arr[i] + slow_arr[i] / 2.0, i, str(slow_arr[i]), ha="center", va="center", color="white", fontsize=8.5, fontweight="bold")
+        ax1.text(tot_arr[i] + 0.6, i, f"{tot_arr[i]} peers (med {med_rates[i]:.0f} Mbps)", va="center", ha="left", fontsize=8.2)
+
+    ax1.set_yticks(y)
+    ax1.set_yticklabels(ylabels, fontsize=8.5)
+    ax1.invert_yaxis()
+    ax1.set_xlim(0, max(1, int(tot_arr.max())) * 1.48)
+    ax1.set_xlabel("Active downloading peers (>= 10 blocks delivered)")
+    ax1.set_title("Peer-Cohort Speed Breakdown", pad=26)
+    ax1.grid(axis="x", linestyle="--", alpha=0.35)
+    ax1.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=3, frameon=False, fontsize=8.2)
+
+    # Right panel: median peer throughput vs achieved run average throughput
+    ax2.scatter(med_rates, avg_rates, s=110, c=bar_colors, edgecolors="#0f172a", linewidths=1.0, zorder=3)
+    x_max = max(med_rates) if med_rates else 50.0
+    y_max = max(avg_rates) if avg_rates else 800.0
+    for i, (r, st) in enumerate(pq_runs):
+        name = series_name(r)
+        top3 = st["peer_quality"].get("top3_share_pct", 0.0)
+        dx = 0.02 * max(x_max, 10.0)
+        dy = 0.03 * max(y_max, 100.0)
+        ha = "left"
+        if med_rates[i] > x_max * 0.72:
+            dx = -dx
+            ha = "right"
+        ax2.annotate(
+            f"{name}\n({avg_rates[i]:.0f} Mbps, top-3: {top3:.0f}%)",
+            (med_rates[i], avg_rates[i]),
+            xytext=(med_rates[i] + dx, avg_rates[i] + dy),
+            ha=ha,
+            va="bottom",
+            fontsize=8.0,
+        )
+
+    ax2.set_xlim(0, max(x_max * 1.25, 10.0))
+    ax2.set_ylim(0, max(y_max * 1.22, 100.0))
+    ax2.set_xlabel("Median active peer throughput (Mbps)  [peer draw quality]")
+    ax2.set_ylabel("Achieved run average throughput (Mbps)")
+    ax2.set_title("Peer Draw Quality vs Achieved IBD Throughput", pad=12)
+    ax2.grid(True, linestyle="--", alpha=0.35)
+
+    fig.tight_layout()
+    fig.savefig(charts / "07_peer_cohort_quality.png", dpi=150)
+    plt.close(fig)
+
+
 def write_summary_md(charts: Path, rows):
     lines = ["# Live Mainnet P2P IBD Benchmarks (0 -> 850,000)\n"]
     if not rows:
@@ -478,6 +572,7 @@ def write_html(base: Path, charts: Path, rows, stats_map):
         ("04_peer_ramp_and_share.png", "Outbound Peer Ramp & Per-Peer Download Share"),
         ("05_p2p_scheduling.png", "P2P Stalls, Frontier Hedges, Slow-Peer Pauses & Tip Gaps"),
         ("06_validation_and_flushes.png", "Block Validation Time & Periodic Coins Flushes"),
+        ("07_peer_cohort_quality.png", "Peer-Cohort Quality & Speed Distribution"),
     ]
     chart_notes = base_publish.load_chart_notes(base)
     cards_html = []
@@ -629,6 +724,7 @@ def publish(base: Path, output: Path | None = None):
             plot_peer_ramp_and_share(charts, rows, stats_map, colors)
             plot_p2p_scheduling(charts, rows, stats_map, colors)
             plot_validation_and_flushes(charts, rows, stats_map, colors)
+            plot_peer_cohort_quality(charts, rows, stats_map, colors)
         write_summary_md(charts, rows)
         write_html(base, charts, rows, stats_map)
         for asset in sorted(charts.iterdir(), key=lambda p: p.name == "index.html"):
