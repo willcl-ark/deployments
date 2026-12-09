@@ -3,6 +3,9 @@ let
   package =
     inputs.b10c-nix.packages.${pkgs.stdenv.hostPlatform.system}.github-metadata-backup.overrideAttrs
       (old: {
+        patches = (old.patches or [ ]) ++ [
+          ./patches/github-metadata-backup-sync-reliability.patch
+        ];
         cargoDeps = pkgs.applyPatches {
           name = "github-metadata-backup-vendor-blocked-by";
           src = old.cargoDeps;

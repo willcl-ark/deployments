@@ -1,0 +1,656 @@
+diff --git a/src/main.rs b/src/main.rs
+index c013d0b..ae364b6 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -7,12 +7,14 @@ use octocrab::models::{issues, pulls};
+ use octocrab::Page;
+ use octocrab::{models, params};
+ use std::borrow::Cow;
++use std::collections::BTreeSet;
+ use std::fs;
+ use std::fs::File;
+ use std::io::prelude::*;
+-use std::path::PathBuf;
++use std::path::{Path, PathBuf};
+ use std::process::ExitCode;
+ use std::time::SystemTime;
++use serde::Deserialize;
+ use tokio::sync::mpsc;
+ use tokio::task;
+ use tokio::time::{sleep, Duration};
+@@ -24,6 +26,8 @@ const STATE_FILE: &str = "state.json";
+ const MAX_PER_PAGE: u8 = 100;
+ const START_PAGE: u32 = 1; // GitHub starts indexing at page 1
+ const STATE_VERSION: u32 = 2;
++const SINCE_OVERLAP_MINUTES: i64 = 15;
++const RECONCILE_INTERVAL_MINUTES: i64 = 60;
+ 
+ const EXIT_CREATING_DIRS: u8 = 1;
+ const EXIT_CREATING_OCTOCRAB_INSTANCE: u8 = 2;
+@@ -67,6 +71,13 @@ async fn wait_on_ratelimit() {
+     info!("Github rate-limiting has reset.");
+ }
+ 
++fn is_not_found(err: &octocrab::Error) -> bool {
++    matches!(
++        err,
++        octocrab::Error::GitHub { source, .. } if source.status_code.as_u16() == 404
++    )
++}
++
+ #[async_recursion]
+ async fn get_pull_body(
+     number: u64,
+@@ -81,6 +92,9 @@ async fn get_pull_body(
+     {
+         Ok(p) => Ok(p),
+         Err(e) => {
++            if is_not_found(&e) {
++                return Err(e);
++            }
+             match e {
+                 octocrab::Error::GitHub { .. } => {
+                     if attempt > 0 {
+@@ -369,14 +383,138 @@ async fn get_issue(
+     )))
+ }
+ 
++#[derive(Deserialize)]
++struct PullStateProbe {
++    pull: PullStateField,
++}
++
++#[derive(Deserialize)]
++struct PullStateField {
++    state: Option<String>,
++}
++
++fn compute_since(last_backup: Option<DateTime<Utc>>) -> Option<DateTime<Utc>> {
++    let floor = Utc.with_ymd_and_hms(1970, 1, 2, 0, 0, 0).unwrap();
++    last_backup.map(|ts| (ts - chrono::Duration::minutes(SINCE_OVERLAP_MINUTES)).max(floor))
++}
++
++fn reconcile_due(last_reconcile: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
++    last_reconcile
++        .map_or(true, |ts| now - ts >= chrono::Duration::minutes(RECONCILE_INTERVAL_MINUTES))
++}
++
++fn local_open_pulls(pulls_dir: &Path) -> std::io::Result<BTreeSet<u64>> {
++    let mut open = BTreeSet::new();
++    for entry in fs::read_dir(pulls_dir)? {
++        let entry = entry?;
++        let path = entry.path();
++        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
++            continue;
++        }
++        let Some(number) = path
++            .file_stem()
++            .and_then(|stem| stem.to_str())
++            .and_then(|stem| stem.parse::<u64>().ok())
++        else {
++            continue;
++        };
++        let contents = fs::read_to_string(&path)?;
++        if !contents.contains("\"state\": \"open\"") {
++            continue;
++        }
++        if let Ok(probe) = serde_json::from_str::<PullStateProbe>(&contents) {
++            if probe.pull.state.as_deref() == Some("open") {
++                open.insert(number);
++            }
++        }
++    }
++    Ok(open)
++}
++
++fn close_missing_pull_file(
++    pulls_dir: &Path,
++    number: u64,
++    now: DateTime<Utc>,
++) -> Result<bool, WriteError> {
++    let path = pulls_dir.join(format!("{number}.json"));
++    let contents = fs::read_to_string(&path)?;
++    let mut value: serde_json::Value = serde_json::from_str(&contents)?;
++    let Some(pull) = value.get_mut("pull").and_then(|p| p.as_object_mut()) else {
++        return Ok(false);
++    };
++    if pull.get("state").and_then(|s| s.as_str()) != Some("open") {
++        return Ok(false);
++    }
++    pull.insert(
++        "state".to_string(),
++        serde_json::Value::String("closed".to_string()),
++    );
++    if pull.get("closed_at").map_or(true, |v| v.is_null()) {
++        pull.insert("closed_at".to_string(), serde_json::to_value(now)?);
++    }
++    pull.insert("updated_at".to_string(), serde_json::to_value(now)?);
++    let json = serde_json::to_string_pretty(&value)?;
++    let mut file = File::create(&path)?;
++    file.write_all(json.as_bytes())?;
++    Ok(true)
++}
++
++#[async_recursion]
++async fn get_open_pulls_page(
++    page: u32,
++    owner: String,
++    repo: String,
++    attempt: u8,
++) -> octocrab::Result<Page<pulls::PullRequest>> {
++    match octocrab::instance()
++        .pulls(&owner, &repo)
++        .list()
++        .state(params::State::Open)
++        .per_page(MAX_PER_PAGE)
++        .page(page)
++        .send()
++        .await
++    {
++        Ok(p) => Ok(p),
++        Err(e) => match e {
++            octocrab::Error::GitHub { .. } => {
++                if attempt > 0 {
++                    return Err(e);
++                }
++                wait_on_ratelimit().await;
++                get_open_pulls_page(page, owner, repo, attempt + 1).await
++            }
++            _ => Err(e),
++        },
++    }
++}
++
++async fn get_open_pull_numbers(owner: String, repo: String) -> octocrab::Result<BTreeSet<u64>> {
++    let mut numbers = BTreeSet::new();
++    for page_num in START_PAGE..u32::MAX {
++        let page = get_open_pulls_page(page_num, owner.clone(), repo.clone(), 0).await?;
++        for pr in page.items {
++            numbers.insert(pr.number);
++        }
++        if page.next.is_none() {
++            break;
++        }
++    }
++    Ok(numbers)
++}
++
+ struct FetchResult {
+     failed_issues: Vec<u64>,
+     failed_pulls: Vec<u64>,
++    reconciled: bool,
++    reconcile_wrote_files: bool,
+ }
+ 
+ async fn get_issues_and_pulls(
+     sender: mpsc::Sender<EntryWithMetadata>,
+     last_backup_state: Option<BackupState<'_>>,
++    destination: PathBuf,
++    start_time: DateTime<Utc>,
+     owner: String,
+     repo: String,
+ ) -> Result<FetchResult, octocrab::Error> {
+@@ -384,6 +522,8 @@ async fn get_issues_and_pulls(
+     let mut loaded_pulls: usize = 0;
+     let mut failed_issues: Vec<u64> = Vec::new();
+     let mut failed_pulls: Vec<u64> = Vec::new();
++    let mut fetched_pulls: BTreeSet<u64> = BTreeSet::new();
++    let since = compute_since(last_backup_state.as_ref().map(|s| s.last_backup));
+     info!(
+         "Start to load issues and pulls for {}:{} from GitHub",
+         owner, repo
+@@ -391,7 +531,7 @@ async fn get_issues_and_pulls(
+     for page_num in START_PAGE..u32::MAX {
+         let page = match get_issue_page(
+             page_num,
+-            last_backup_state.as_ref().map(|s| s.last_backup),
++            since,
+             owner.clone(),
+             repo.clone(),
+             0,
+@@ -454,6 +594,7 @@ async fn get_issues_and_pulls(
+                 EntryType::Pr(pr_number) => {
+                     match get_pull(pr_number, owner.clone(), repo.clone()).await {
+                         Ok(pull) => {
++                            fetched_pulls.insert(pr_number);
+                             sender.send(pull).await.unwrap();
+                             loaded_pulls += 1;
+                         }
+@@ -470,6 +611,92 @@ async fn get_issues_and_pulls(
+             break;
+         }
+     }
++
++    let mut reconciled = false;
++    let mut reconcile_wrote_files = false;
++    let last_reconcile = last_backup_state.as_ref().and_then(|s| s.last_reconcile);
++    if reconcile_due(last_reconcile, start_time) {
++        info!("Reconciling open pull requests for {}:{}", owner, repo);
++        let pulls_dir = destination.join("pulls");
++        match (
++            get_open_pull_numbers(owner.clone(), repo.clone()).await,
++            local_open_pulls(&pulls_dir),
++        ) {
++            (Ok(github_open), Ok(local_open)) => {
++                let stale_open: Vec<u64> = local_open
++                    .difference(&github_open)
++                    .copied()
++                    .filter(|n| !fetched_pulls.contains(n))
++                    .collect();
++                let missing_open: Vec<u64> = github_open
++                    .difference(&local_open)
++                    .copied()
++                    .filter(|n| !fetched_pulls.contains(n))
++                    .collect();
++                info!(
++                    "Open PR reconciliation for {}:{}: {} stale local open, {} missing/reopened",
++                    owner,
++                    repo,
++                    stale_open.len(),
++                    missing_open.len()
++                );
++
++                for pr_number in stale_open {
++                    match get_pull(pr_number, owner.clone(), repo.clone()).await {
++                        Ok(pull) => {
++                            sender.send(pull).await.unwrap();
++                            loaded_pulls += 1;
++                        }
++                        Err(e) if is_not_found(&e) => {
++                            match close_missing_pull_file(&pulls_dir, pr_number, start_time) {
++                                Ok(true) => {
++                                    reconcile_wrote_files = true;
++                                    warn!(
++                                        "Pull request #{} returned 404 on GitHub; marked closed locally",
++                                        pr_number
++                                    );
++                                }
++                                Ok(false) => {}
++                                Err(we) => {
++                                    error!(
++                                        "Could not mark missing pull-request #{} closed: {}",
++                                        pr_number, we
++                                    );
++                                    failed_pulls.push(pr_number);
++                                }
++                            }
++                        }
++                        Err(e) => {
++                            error!("Could not reconcile stale pull-request #{}: {}", pr_number, e);
++                            failed_pulls.push(pr_number);
++                        }
++                    }
++                }
++
++                for pr_number in missing_open {
++                    match get_pull(pr_number, owner.clone(), repo.clone()).await {
++                        Ok(pull) => {
++                            sender.send(pull).await.unwrap();
++                            loaded_pulls += 1;
++                        }
++                        Err(e) => {
++                            error!("Could not reconcile open pull-request #{}: {}", pr_number, e);
++                            failed_pulls.push(pr_number);
++                        }
++                    }
++                }
++
++                reconciled = true;
++            }
++            (Err(e), _) => {
++                warn!("Skipping open PR reconciliation due to GitHub error: {}", e);
++            }
++            (_, Err(e)) => {
++                warn!("Skipping open PR reconciliation due to local scan error: {}", e);
++            }
++        }
++    }
++
+     info!(
+         "Loaded {} issues and {} pulls from {}:{}",
+         loaded_issues, loaded_pulls, owner, repo
+@@ -478,10 +705,23 @@ async fn get_issues_and_pulls(
+     Ok(FetchResult {
+         failed_issues,
+         failed_pulls,
++        reconciled,
++        reconcile_wrote_files,
+     })
+ }
+ 
+-fn write(x: EntryWithMetadata, destination: PathBuf) -> Result<(), WriteError> {
++fn write_if_changed(path: &Path, json: &str) -> Result<bool, WriteError> {
++    if fs::read_to_string(path).ok().as_deref() == Some(json) {
++        debug!("Unchanged {}", path.display());
++        return Ok(false);
++    }
++    let mut file = File::create(path)?;
++    file.write_all(json.as_bytes())?;
++    info!("Written {}", path.display());
++    Ok(true)
++}
++
++fn write(x: EntryWithMetadata, destination: PathBuf) -> Result<bool, WriteError> {
+     let mut path = destination;
+     let json: String = match x {
+         EntryWithMetadata::Issue(i) => {
+@@ -495,23 +735,22 @@ fn write(x: EntryWithMetadata, destination: PathBuf) -> Result<(), WriteError> {
+             serde_json::to_string_pretty(&p)?
+         }
+     };
+-    let mut file = File::create(path.clone())?;
+-    file.write_all(json.as_bytes())?;
+-    info!("Written {}", path.display());
+-    Ok(())
++    write_if_changed(&path, &json)
+ }
+ 
+ fn write_backup_state(
+-    start_time: DateTime<Utc>,
++    last_backup: DateTime<Utc>,
+     failed_issues: &[u64],
+     failed_pulls: &[u64],
++    last_reconcile: Option<DateTime<Utc>>,
+     mut destination: PathBuf,
+ ) -> Result<(), WriteError> {
+     let state = BackupState {
+         version: STATE_VERSION,
+-        last_backup: start_time,
++        last_backup,
+         failed_issues: Cow::Borrowed(failed_issues),
+         failed_pulls: Cow::Borrowed(failed_pulls),
++        last_reconcile,
+     };
+     destination.push(STATE_FILE);
+     let json = serde_json::to_string_pretty(&state)?;
+@@ -672,6 +911,8 @@ async fn main() -> ExitCode {
+ 
+     let start_time = chrono::Utc::now();
+     let last_backup_state: Option<BackupState> = load_backup_state(args.destination.clone());
++    let prev_last_backup = last_backup_state.as_ref().map(|s| s.last_backup);
++    let prev_last_reconcile = last_backup_state.as_ref().and_then(|s| s.last_reconcile);
+ 
+     let instance = match octocrab::OctocrabBuilder::default()
+         .personal_token(pat)
+@@ -692,87 +933,213 @@ async fn main() -> ExitCode {
+     // the writer which persist them to the disk.
+     let (sender, mut receiver) = mpsc::channel(100);
+ 
++    let task_destination = args.destination.clone();
+     let task = task::spawn(async move {
+-        get_issues_and_pulls(sender, last_backup_state, args.owner, args.repo).await
++        get_issues_and_pulls(
++            sender,
++            last_backup_state,
++            task_destination,
++            start_time,
++            args.owner,
++            args.repo,
++        )
++        .await
+     });
+ 
+     let mut written_anything = false;
+     while let Some(data) = receiver.recv().await {
+-        written_anything = true;
+-        if let Err(e) = write(data.clone(), args.destination.clone()) {
+-            error!(
+-                "Could not write {} to {}: {}",
+-                data,
+-                args.destination.clone().display(),
+-                e
+-            );
+-            receiver.close();
+-            return ExitCode::from(EXIT_WRITING);
++        match write(data.clone(), args.destination.clone()) {
++            Ok(true) => written_anything = true,
++            Ok(false) => {}
++            Err(e) => {
++                error!(
++                    "Could not write {} to {}: {}",
++                    data,
++                    args.destination.clone().display(),
++                    e
++                );
++                receiver.close();
++                return ExitCode::from(EXIT_WRITING);
++            }
+         }
+     }
+ 
+-    match (task.await, written_anything) {
++    match task.await {
+         // There was an error preventing us from loading any issues or
+         // PRs, exit with `API_ERROR`:
+-        (Ok(Err(e)), _) => {
++        Ok(Err(e)) => {
+             error!("Error loading issues and pulls: {}", e);
+             ExitCode::from(EXIT_API_ERROR)
+         }
+ 
+-        // Some state was written:
+-        (
+-            Ok(Ok(FetchResult {
+-                failed_issues,
+-                failed_pulls,
+-            })),
+-            true,
+-        ) => {
+-            if let Err(e) = write_backup_state(
+-                start_time,
+-                &failed_issues,
+-                &failed_pulls,
+-                args.destination.clone(),
+-            ) {
+-                error!(
+-                    "Failed to write {} to {}: {}",
+-                    STATE_FILE,
+-                    args.destination.clone().display(),
+-                    e
+-                );
++        Ok(Ok(FetchResult {
++            failed_issues,
++            failed_pulls,
++            reconciled,
++            reconcile_wrote_files,
++        })) => {
++            let any_written = written_anything || reconcile_wrote_files;
++            if any_written || reconciled {
++                let new_last_backup = if written_anything {
++                    start_time
++                } else {
++                    prev_last_backup.unwrap_or(start_time)
++                };
++                let new_last_reconcile = if reconciled {
++                    Some(start_time)
++                } else {
++                    prev_last_reconcile
++                };
++                if let Err(e) = write_backup_state(
++                    new_last_backup,
++                    &failed_issues,
++                    &failed_pulls,
++                    new_last_reconcile,
++                    args.destination.clone(),
++                ) {
++                    error!(
++                        "Failed to write {} to {}: {}",
++                        STATE_FILE,
++                        args.destination.clone().display(),
++                        e
++                    );
+ 
+-                ExitCode::from(EXIT_WRITING)
+-            } else if !failed_issues.is_empty() || !failed_pulls.is_empty() {
+-                // There were errors fetching at least some issues or
+-                // PRs, exit with `API_ERROR`:
+-                print_failed_issues_pulls_warning(&failed_issues, &failed_pulls);
+-                ExitCode::from(EXIT_API_ERROR)
+-            } else {
+-                ExitCode::SUCCESS
++                    return ExitCode::from(EXIT_WRITING);
++                }
+             }
+-        }
+ 
+-        // No updated issues or PRs were written:
+-        (
+-            Ok(Ok(FetchResult {
+-                failed_issues,
+-                failed_pulls,
+-            })),
+-            false,
+-        ) => {
+             if !failed_issues.is_empty() || !failed_pulls.is_empty() {
+-                // There were errors fetching at least some issues or
+-                // PRs, exit with `API_ERROR`:
+                 print_failed_issues_pulls_warning(&failed_issues, &failed_pulls);
+                 ExitCode::from(EXIT_API_ERROR)
+-            } else {
++            } else if !any_written && !reconciled {
+                 info!("No updated issues or pull requests to save.");
+                 ExitCode::SUCCESS
++            } else {
++                ExitCode::SUCCESS
+             }
+         }
+ 
+-        (Err(join_error), _) => {
++        Err(join_error) => {
+             error!("Failed to join task: {:?}", join_error);
+             ExitCode::from(EXIT_INTERNAL_ERROR)
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::time::{SystemTime, UNIX_EPOCH};
++
++    fn temp_dir(name: &str) -> PathBuf {
++        let nanos = SystemTime::now()
++            .duration_since(UNIX_EPOCH)
++            .unwrap()
++            .as_nanos();
++        let dir = std::env::temp_dir().join(format!("gmb-{name}-{}-{nanos}", std::process::id()));
++        fs::create_dir_all(&dir).unwrap();
++        dir
++    }
++
++    #[test]
++    fn compute_since_subtracts_overlap_and_clamps_floor() {
++        let ts = Utc.with_ymd_and_hms(2026, 12, 2, 19, 36, 0).unwrap();
++        assert_eq!(
++            compute_since(Some(ts)),
++            Some(Utc.with_ymd_and_hms(2026, 12, 2, 19, 21, 0).unwrap())
++        );
++        let early = Utc.with_ymd_and_hms(1970, 1, 2, 0, 5, 0).unwrap();
++        assert_eq!(
++            compute_since(Some(early)),
++            Some(Utc.with_ymd_and_hms(1970, 1, 2, 0, 0, 0).unwrap())
++        );
++        assert_eq!(compute_since(None), None);
++    }
++
++    #[test]
++    fn reconcile_due_respects_interval() {
++        let now = Utc.with_ymd_and_hms(2026, 12, 9, 14, 0, 0).unwrap();
++        assert!(reconcile_due(None, now));
++        assert!(!reconcile_due(Some(now - chrono::Duration::minutes(59)), now));
++        assert!(reconcile_due(Some(now - chrono::Duration::minutes(60)), now));
++    }
++
++    #[test]
++    fn local_open_pulls_ignores_closed_and_comment_mentions() {
++        let dir = temp_dir("local-open");
++        fs::write(
++            dir.join("100.json"),
++            "{\n  \"pull\": {\n    \"state\": \"open\"\n  }\n}",
++        )
++        .unwrap();
++        fs::write(
++            dir.join("101.json"),
++            "{\n  \"pull\": {\n    \"state\": \"closed\"\n  },\n  \"comments\": [{\"body\": \"\\\"state\\\": \\\"open\\\"\"}]\n}",
++        )
++        .unwrap();
++        fs::write(dir.join("notes.json"), "{\"pull\": {\"state\": \"open\"}}").unwrap();
++
++        let open = local_open_pulls(&dir).unwrap();
++        assert_eq!(open, BTreeSet::from([100]));
++        fs::remove_dir_all(&dir).unwrap();
++    }
++
++    #[test]
++    fn close_missing_pull_file_marks_open_closed_and_preserves_metadata() {
++        let dir = temp_dir("close-missing");
++        let path = dir.join("36352.json");
++        fs::write(
++            &path,
++            r#"{
++  "type": "pull",
++  "pull": {
++    "number": 36352,
++    "state": "open",
++    "title": "psbt: test",
++    "closed_at": null,
++    "updated_at": "2026-10-05T09:36:38Z"
++  },
++  "events": [{"event": "labeled"}],
++  "comments": [{"id": 1}]
++}"#,
++        )
++        .unwrap();
++
++        let now = Utc.with_ymd_and_hms(2026, 12, 9, 14, 30, 0).unwrap();
++        assert!(close_missing_pull_file(&dir, 36352, now).unwrap());
++        assert!(!close_missing_pull_file(&dir, 36352, now).unwrap());
++
++        let saved: serde_json::Value =
++            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
++        assert_eq!(saved["pull"]["state"], "closed");
++        assert_eq!(saved["pull"]["closed_at"], "2026-12-09T14:30:00Z");
++        assert_eq!(saved["pull"]["updated_at"], "2026-12-09T14:30:00Z");
++        assert_eq!(saved["pull"]["title"], "psbt: test");
++        assert_eq!(saved["events"][0]["event"], "labeled");
++        assert_eq!(saved["comments"][0]["id"], 1);
++        fs::remove_dir_all(&dir).unwrap();
++    }
++
++    #[test]
++    fn write_if_changed_skips_identical_content() {
++        let dir = temp_dir("write-if-changed");
++        let path = dir.join("1.json");
++        assert!(write_if_changed(&path, "{\"a\": 1}").unwrap());
++        assert!(!write_if_changed(&path, "{\"a\": 1}").unwrap());
++        assert!(write_if_changed(&path, "{\"a\": 2}").unwrap());
++        fs::remove_dir_all(&dir).unwrap();
++    }
++
++    #[test]
++    fn backup_state_deserializes_without_last_reconcile() {
++        let legacy = r#"{
++  "version": 2,
++  "last_backup": "2026-12-09T13:44:00.843040093Z",
++  "failed_issues": [],
++  "failed_pulls": []
++}"#;
++        let state: BackupState<'static> = serde_json::from_str(legacy).unwrap();
++        assert_eq!(state.version, 2);
++        assert_eq!(state.last_reconcile, None);
++    }
++}
+diff --git a/src/types.rs b/src/types.rs
+index 17ff0f7..6aa7a47 100644
+--- a/src/types.rs
++++ b/src/types.rs
+@@ -128,6 +128,9 @@ pub struct BackupState<'a> {
+     // from state version 1.
+     #[serde(default = "failed_pulls_default")]
+     pub failed_pulls: Cow<'a, [u64]>,
++    /// UTC timestamp when open pull requests were last reconciled.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub last_reconcile: Option<DateTime<Utc>>,
+ }
+ 
+ // Serde default value generator provided for compatibility / upgrade
