@@ -1,11 +1,13 @@
 {
   config,
+  inputs,
   lib,
   options,
   pkgs,
   ...
 }:
 let
+  antigravityCli = inputs.will-nix.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli;
   guixSubstitutesBuilder = config.services.bitcoinCoreGuixSubstitutes.builder;
   guixPublish2KnownHost = lib.removeSuffix "\n" (builtins.readFile ./guix-publish-2-known-host);
   # Ralph talks directly to Forgejo over loopback.
@@ -44,6 +46,7 @@ in
     sqlite
     lsof
     ncdu
+    antigravityCli
   ];
 
   networking.hostName = "nero";
@@ -498,6 +501,7 @@ in
 
   services.ralph = {
     enable = true;
+    agyPackage = antigravityCli;
     workers = 3;
     # Preserve Core history and include every repository in the existing backup.
     stateDir = "/var/lib/forgejo-review-bot";

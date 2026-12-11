@@ -24,6 +24,14 @@ logs-ralph:
 logs-ralph-debug:
     ssh -p {{ ssh_port }} {{ target }} 'journalctl -f -u ralph -p debug -n 60'
 
+# Sign into Google Antigravity (`agy`) as the ralph service user.
+sign-in-agy:
+    ssh -t -p {{ ssh_port }} {{ target }} 'sudo -u ralph -H env HOME=/var/lib/forgejo-review-bot agy'
+
+# Smoke-test headless `agy --print` as ralph under ralph-job@ sandbox hardening.
+test-agy:
+    ssh -p {{ ssh_port }} {{ target }} 'systemd-run --wait --pipe -p User=ralph -p Group=ralph -p WorkingDirectory=/var/lib/forgejo-review-bot -p Environment=HOME=/var/lib/forgejo-review-bot -p ProtectSystem=strict -p ProtectHome=yes -p ReadWritePaths=/var/lib/forgejo-review-bot -p MemoryDenyWriteExecute=yes /run/current-system/sw/bin/agy --print "Return {\"ok\": true}" --model gemini-4-neon-high --output-format stream-json --disable-slash-commands --print-timeout 60s'
+
 # Count DNS seed nodes.
 db-stats network="mainnet":
     ssh -p {{ ssh_port }} {{ target }} {{ quote("nix shell --quiet nixpkgs#sqlite -c sqlite3 " + quote("/var/lib/dnsseedrs/" + network + "/sqlite.db") + " 'SELECT COUNT(*) FROM nodes;'") }}
