@@ -60,20 +60,11 @@
     su = "cdash cdash";
   };
 
-  # Retain the source checkout's upload limits and submission timeouts.
-  services.phpfpm.pools.cdash.phpOptions = lib.mkForce {
-    variables_order = "EGPCS";
-    upload_max_filesize = "192M";
-    post_max_size = "256M";
-    memory_limit = "512M";
-  };
+  # Raise PHP-FPM memory above the upstream module defaults.
+  services.phpfpm.pools.cdash.phpOptions.memory_limit = "512M";
   # The CDash module uses nginx for PHP-FPM; Caddy handles public HTTPS.
   services.nginx.virtualHosts.${host.domain} = {
     listen = [ { addr = "127.0.0.1"; port = 8080; } ];
-    extraConfig = "client_max_body_size 256m;";
-    locations."= /index.php".extraConfig = lib.mkAfter ''
-      fastcgi_read_timeout 2000s;
-    '';
   };
   systemd.services.cdash-worker.serviceConfig.ExecStart = lib.mkForce (
     "${config.services.cdash.package.phpPackage}/bin/php -d variables_order=EGPCS -d memory_limit=1G "

@@ -77,17 +77,17 @@
     "cdash-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1793290984,
-        "narHash": "sha256-2eaVeKip43ksYxK4c8WF7jGwJo7nKBXo6S25EUIYbhw=",
+        "lastModified": 1797063744,
+        "narHash": "sha256-ROgigOeKKJ7aAtq4pNqO56mgIDzwSLMtciy3t3J66jU=",
         "owner": "bitcoin-dev-tools",
         "repo": "cdash-server",
-        "rev": "043e9cf4d40caf77f10811620854a6a55d474ea4",
+        "rev": "79dc61be439c1a94707e4f9dc15fb4745d787629",
         "type": "github"
       },
       "original": {
         "owner": "bitcoin-dev-tools",
         "repo": "cdash-server",
-        "rev": "043e9cf4d40caf77f10811620854a6a55d474ea4",
+        "rev": "79dc61be439c1a94707e4f9dc15fb4745d787629",
         "type": "github"
       }
     },

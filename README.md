@@ -232,10 +232,10 @@ checks. `implementation.md` records local design decisions and is not committed.
 Use `just build kestrel` to build without activation. Future updates use
 `just switch kestrel` or `just switch-remote kestrel`.
 
-The pinned `cdash-src` input supplies the CDash 5.5.2 package and service module.
-Host settings live in `hosts/kestrel/`, including the 192 MiB upload limit,
-256 MiB request limit and 2000-second submission timeouts from the source
-checkout. Keep the existing database, `/var/lib/cdash`, and application key
+The pinned `cdash-src` input supplies the CDash 5.7.0 package and service module,
+including the 192 MiB upload limit, 256 MiB request limit and 2000-second
+submission timeouts. Host settings live in `hosts/kestrel/`. Keep the existing
+database, `/var/lib/cdash`, and application key
 when switching. The project's 5 GiB attachment quota is stored in its database.
 Back up that database before upgrading; a NixOS rollback cannot undo migrations.
 

@@ -40,7 +40,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     cdash-src = {
-      url = "github:bitcoin-dev-tools/cdash-server/043e9cf4d40caf77f10811620854a6a55d474ea4";
+      url = "github:bitcoin-dev-tools/cdash-server/79dc61be439c1a94707e4f9dc15fb4745d787629";
       flake = false;
     };
     guix-disko = {
