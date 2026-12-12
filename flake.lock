@@ -301,11 +301,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797026561,
-        "narHash": "sha256-YsaKmMGyKTIQ6VXsP8fYqPGz6aezy6iRu0r4TyLxV34=",
+        "lastModified": 1797062075,
+        "narHash": "sha256-bLWbMZklVc+nUb09wkP4Snl9YAzVhODcUSixVXHl3rQ=",
         "owner": "willcl-ark",
         "repo": "nix",
-        "rev": "c1230e275a96e543c8db5e3824053da4a03a42e7",
+        "rev": "2b9ca588716fd53ec4637049b6358cee35049533",
         "type": "github"
       },
       "original": {
