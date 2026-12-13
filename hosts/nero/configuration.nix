@@ -340,6 +340,7 @@ in
 
   # Only commit-pinned browsing and compares go through Anubis: scrapers walk
   # these for every commit and path, while agents read PR and issue pages.
+  # Anubis serves its challenge assets and pass endpoint under /.within.website.
   # OG passthrough would make Anubis fetch each challenged page from Forgejo.
   services.anubis.instances.forgejo.settings = {
     TARGET = forgejoLocalUrl;
@@ -369,7 +370,7 @@ in
     @sourceArchives path_regexp ^/([^/]+/[^/]+/archive|api/v1/repos/[^/]+/[^/]+/(archive|tarball|zipball|bundle))(/|$)
     respond @sourceArchives 404
 
-    @expensive path_regexp ^/[^/]+/[^/]+/((src|commits|blame|raw|find|tree-list)/commit|compare)(/|$)
+    @expensive path_regexp ^(/\.within\.website/|/[^/]+/[^/]+/((src|commits|blame|raw|find|tree-list)/commit|compare)(/|$))
     reverse_proxy @expensive ${config.services.forgejoSite.anubis.bind} {
       header_up X-Forwarded-For {client_ip}
       header_up X-Real-IP {client_ip}
