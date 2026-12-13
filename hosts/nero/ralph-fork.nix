@@ -22,15 +22,4 @@
     githubPublication = "full";
     botLogin = "ralph";
   };
-
-  services.caddy.virtualHosts."review.fish.foo".extraConfig = ''
-    @forkWebhook {
-      method POST
-      path /webhooks/willcl-ark/bitcoin
-    }
-    handle @forkWebhook {
-      rewrite * /webhooks/github/fork
-      reverse_proxy 127.0.0.1:8765
-    }
-  '';
 }

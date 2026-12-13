@@ -30,30 +30,4 @@ in
     writeVerifierEnvironment =
       inputs.will-nix.packages.${pkgs.stdenv.hostPlatform.system}.ralph-gui-verifier-env;
   };
-
-  services.caddy.virtualHosts."review.fish.foo".extraConfig = ''
-    @guiWebhook {
-      method POST
-      path /webhooks/gui-qml
-    }
-    handle @guiWebhook {
-      rewrite * /webhooks/forgejo/gui
-      reverse_proxy 127.0.0.1:8765
-    }
-    @guiBadge {
-      method GET
-      path_regexp ^/assets/bitcoin-core/gui-qml/[1-9][0-9]{0,18}\.png$
-    }
-    handle @guiBadge {
-      reverse_proxy 127.0.0.1:8765
-    }
-    redir /gui-qml/stats /stats/repos/gui/
-    handle_path /gui-qml/stats/* {
-      redir * /stats/repos/gui{uri}
-    }
-    redir /gui-qml/traces /traces/gui/
-    handle_path /gui-qml/traces/* {
-      redir * /traces/gui{uri}
-    }
-  '';
 }

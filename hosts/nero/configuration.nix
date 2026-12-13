@@ -24,6 +24,7 @@ in
     ./dnsseedrs-wireguard.nix
     ./monitoring.nix
     ./ralph-backup.nix
+    ./ralph-caddy.nix
     ./ralph-proxy.nix
     ./ralph-gui-qml.nix
     ./ralph-fork.nix
@@ -439,110 +440,6 @@ in
     handle_path /pruned-840k/* {
       root * /data/pruned-840k
       file_server browse
-    }
-  '';
-
-  services.caddy.virtualHosts."review.fish.foo".extraConfig = ''
-    log {
-      output file /var/log/caddy/access-review.fish.foo.log
-      format filter {
-        request>headers delete
-      }
-    }
-
-    redir / /stats/reviews/
-    redir /stats /stats/
-    handle_path /stats/* {
-      root * ${config.services.ralph.reportDir}/stats
-      @reviewPRQuery {
-        path_regexp review_index ^/(?:repos/[a-z][a-z0-9_-]*/)?reviews/$
-        vars_regexp review_pr {query.pr} ^[1-9][0-9]{0,18}$
-      }
-      rewrite @reviewPRQuery {re.review_index.0}pr-{re.review_pr.0}.html
-
-      @reviewPRPath path_regexp ^(/(?:repos/[a-z][a-z0-9_-]*/)?reviews/)pr=([1-9][0-9]{0,18})$
-      rewrite @reviewPRPath {re.reviewPRPath.1}pr-{re.reviewPRPath.2}.html
-
-      encode zstd gzip
-      header {
-        Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'"
-        X-Content-Type-Options nosniff
-        Cache-Control "no-cache"
-      }
-      file_server
-    }
-
-    redir /report /report/
-    redir /report/ /traces/
-    handle_path /report/* {
-      root * ${config.services.ralph.reportDir}/reports
-      header {
-        Content-Security-Policy "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'"
-        X-Content-Type-Options nosniff
-      }
-      file_server
-    }
-
-    redir /formal /formal/
-    handle_path /formal/* {
-      root * ${config.services.ralph.reportDir}/formal
-      header {
-        Content-Security-Policy "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'"
-        X-Content-Type-Options nosniff
-        Cache-Control "no-cache"
-      }
-      file_server
-    }
-
-    handle_path /fonts/* {
-      root * ${config.services.ralph.package}/share/ralph-service/fonts
-      header {
-        X-Content-Type-Options nosniff
-        Cache-Control "public, max-age=604800"
-      }
-      file_server
-    }
-
-    handle /feedback/* {
-      reverse_proxy 127.0.0.1:8765
-    }
-
-    redir /traces /traces/
-    handle_path /traces/* {
-      root * ${config.services.ralph.reportDir}
-      header X-Content-Type-Options nosniff
-      @history path_regexp ralph_history ^/(?:(?:[a-z][a-z0-9_-]*/)?[0-9]+/(?:index[.]html)?|index[.]html)?$
-      header @history Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'"
-      @report not path_regexp ^/(?:(?:[a-z][a-z0-9_-]*/)?[0-9]+/(?:index[.]html)?|index[.]html)?$
-      header @report Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; script-src 'self'"
-      file_server
-    }
-
-    @ralph_webhook {
-      method POST
-      path /webhooks/forgejo
-    }
-    handle @ralph_webhook {
-      reverse_proxy 127.0.0.1:8765
-    }
-
-    @ralph_badge {
-      method GET
-      path_regexp ^/assets/bitcoin/bitcoin/[1-9][0-9]{0,18}\.png$
-    }
-    handle @ralph_badge {
-      reverse_proxy 127.0.0.1:8765
-    }
-
-    handle {
-      respond 404
-    }
-  '';
-
-  services.caddy.virtualHosts."ralph.fish.foo".extraConfig = ''
-    redir / https://review.fish.foo/stats/reviews/
-    handle {
-      respond 404
     }
   '';
 
