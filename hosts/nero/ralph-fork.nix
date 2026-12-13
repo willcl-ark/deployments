@@ -7,6 +7,7 @@
   };
 
   services.ralph.repositories.fork = {
+    provider = "github";
     workers = 1;
     origin = "https://github.com/willcl-ark/bitcoin.git";
     repository = "willcl-ark/bitcoin";
@@ -28,11 +29,8 @@
       path /webhooks/willcl-ark/bitcoin
     }
     handle @forkWebhook {
-      rewrite * /webhooks/forgejo/fork
-      reverse_proxy 127.0.0.1:8765 {
-        header_up X-Forgejo-Event {header.X-GitHub-Event}
-        header_up X-Forgejo-Signature {header.X-Hub-Signature-256}
-      }
+      rewrite * /webhooks/github/fork
+      reverse_proxy 127.0.0.1:8765
     }
   '';
 }

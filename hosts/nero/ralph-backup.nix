@@ -32,6 +32,7 @@ let
     ]
     ++ [
       "${stateDir}/formal/queue.sqlite3"
+      "${stateDir}/formal/usage.sqlite3"
     ];
 in
 {
