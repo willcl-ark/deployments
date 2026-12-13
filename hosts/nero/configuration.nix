@@ -147,6 +147,11 @@ in
     mode = "0400";
   };
 
+  sops.secrets.ralph-formal-github-token = {
+    owner = "ralph";
+    mode = "0400";
+  };
+
   sops.secrets.forgejo-review-bot-token = {
     owner = "ralph";
     mode = "0400";
@@ -539,6 +544,7 @@ in
     };
     formal = {
       enable = true;
+      formalMethodsTokenFile = config.sops.secrets.ralph-formal-github-token.path;
       reportBaseUrl = "https://review.fish.foo/formal";
     };
     repositories.core = {
