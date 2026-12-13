@@ -22,8 +22,6 @@ let
   wireguardPeerPublicKey = "jOFSDXK6vPG5xc1+Xg/qqvVUeoq6BODt+LnqIhX+NFA=";
 in
 {
-  sops.useSystemdActivation = true;
-
   sops.secrets.wireguard-nero-private-key = {
     owner = "root";
     group = "root";

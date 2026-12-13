@@ -77,5 +77,19 @@ in
     requires = [ "cli-proxy-api.service" ];
     unitConfig.ConditionPathExists = readyFile;
   };
-  systemd.services.ralph-followup.unitConfig.ConditionPathExists = readyFile;
+  systemd.services.ralph-followup = {
+    after = [ "cli-proxy-api.service" ];
+    requires = [ "cli-proxy-api.service" ];
+    unitConfig.ConditionPathExists = readyFile;
+  };
+  systemd.services.ralph-formal = {
+    after = [ "cli-proxy-api.service" ];
+    requires = [ "cli-proxy-api.service" ];
+    unitConfig.ConditionPathExists = readyFile;
+  };
+  systemd.services.ralph-post-mortem = {
+    after = [ "cli-proxy-api.service" ];
+    requires = [ "cli-proxy-api.service" ];
+    unitConfig.ConditionPathExists = readyFile;
+  };
 }

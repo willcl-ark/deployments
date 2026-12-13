@@ -120,6 +120,8 @@ in
     2222
   ];
 
+  sops.useSystemdActivation = true;
+
   sops.secrets.github-metadata-backup-github-token = {
     owner = "gmb-bitcoin";
     group = "github-metadata";
@@ -598,15 +600,24 @@ in
     wants = [ "sops-install-secrets.service" ];
   };
 
+  systemd.services.ralph-stats = {
+    after = [ "sops-install-secrets.service" ];
+    wants = [ "sops-install-secrets.service" ];
+  };
+
+  systemd.services.ralph-followup = {
+    after = [ "sops-install-secrets.service" ];
+    wants = [ "sops-install-secrets.service" ];
+  };
+
+  systemd.services.ralph-post-mortem = {
+    after = [ "sops-install-secrets.service" ];
+    wants = [ "sops-install-secrets.service" ];
+  };
+
   systemd.services.ralph-formal = {
-    after = [
-      "sops-install-secrets.service"
-      "cli-proxy-api.service"
-    ];
-    wants = [
-      "sops-install-secrets.service"
-      "cli-proxy-api.service"
-    ];
+    after = [ "sops-install-secrets.service" ];
+    wants = [ "sops-install-secrets.service" ];
   };
 
   systemd.timers.github-metadata-backup-bitcoin.timerConfig.Persistent = true;
