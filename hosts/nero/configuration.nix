@@ -38,6 +38,15 @@ in
 
   system.stateVersion = "25.11";
 
+  # Protect Forgejo, dnsseedrs, and SSH from OOMs while heavy Ralph jobs enforce MemorySwapMax=0.
+  swapDevices = [
+    {
+      device = "/var/lib/swapfile";
+      size = 16 * 1024;
+    }
+  ];
+  boot.kernel.sysctl."vm.swappiness" = 10;
+
   environment.systemPackages = with pkgs; [
     file
     ripgrep
@@ -327,8 +336,8 @@ in
   # The shared Forgejo module still declares the instance when its proxy is disabled.
   services.anubis.instances.forgejo.enable = false;
 
-  services.forgejo.settings.migrations.ALLOWED_DOMAINS = lib.mkForce
-    "github.com,*.github.com,git.fish.foo,github-production-user-asset-*.s3.amazonaws.com,cygwin.com,sourceware.org,gitlab.com,*.gitlab.com";
+  services.forgejo.settings.migrations.ALLOWED_DOMAINS =
+    lib.mkForce "github.com,*.github.com,git.fish.foo,github-production-user-asset-*.s3.amazonaws.com,cygwin.com,sourceware.org,gitlab.com,*.gitlab.com";
   services.forgejo.settings.migrations.ALLOW_LOCALNETWORKS = lib.mkForce true;
   services.forgejo.settings."git.config" = {
     "\"url.${forgejoLocalUrl}/willcl-ark/github-metadata-backup-bitcoin-bitcoin.git.insteadOf\"" =
@@ -354,8 +363,8 @@ in
     SCHEDULE = "@every 1h";
     OLDER_THAN = "1h";
   };
-  systemd.services.forgejo-dump.serviceConfig.ExecStart = lib.mkForce
-    "${lib.getExe config.services.forgejo.package} dump --type ${config.services.forgejo.dump.type} --skip-repo-archives";
+  systemd.services.forgejo-dump.serviceConfig.ExecStart =
+    lib.mkForce "${lib.getExe config.services.forgejo.package} dump --type ${config.services.forgejo.dump.type} --skip-repo-archives";
 
   systemd.services.forgejo.preStart = lib.mkAfter ''
     install -D -m 0644 ${./forgejo-custom/footer.tmpl} \
@@ -447,6 +456,17 @@ in
       file_server
     }
 
+    redir /formal /formal/
+    handle_path /formal/* {
+      root * ${config.services.ralph.reportDir}/formal
+      header {
+        Content-Security-Policy "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'"
+        X-Content-Type-Options nosniff
+        Cache-Control "no-cache"
+      }
+      file_server
+    }
+
     handle_path /fonts/* {
       root * ${config.services.ralph.package}/share/ralph-service/fonts
       header {
@@ -517,6 +537,10 @@ in
       enable = true;
       metadataDir = "/var/lib/github-metadata-backup/bitcoin/pulls";
     };
+    formal = {
+      enable = true;
+      reportBaseUrl = "https://review.fish.foo/formal";
+    };
     repositories.core = {
       origin = "${forgejoLocalUrl}/bitcoin/bitcoin.git";
       repository = "bitcoin/bitcoin";
@@ -546,6 +570,17 @@ in
   systemd.services.ralph = {
     after = [ "sops-install-secrets.service" ];
     wants = [ "sops-install-secrets.service" ];
+  };
+
+  systemd.services.ralph-formal = {
+    after = [
+      "sops-install-secrets.service"
+      "cli-proxy-api.service"
+    ];
+    wants = [
+      "sops-install-secrets.service"
+      "cli-proxy-api.service"
+    ];
   };
 
   systemd.timers.github-metadata-backup-bitcoin.timerConfig.Persistent = true;

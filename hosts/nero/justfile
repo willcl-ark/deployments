@@ -24,6 +24,10 @@ logs-ralph:
 logs-ralph-debug:
     ssh -p {{ ssh_port }} {{ target }} 'journalctl -f -u ralph -p debug -n 60'
 
+# Follow Ralph formal verification coordinator and worker logs.
+logs-formal:
+    ssh -p {{ ssh_port }} {{ target }} 'journalctl -f -u ralph-formal -u "ralph-formal-job@*" -n 40'
+
 # Sign into Google Antigravity (`agy`) as the ralph service user.
 sign-in-agy:
     ssh -t -p {{ ssh_port }} {{ target }} 'sudo -u ralph -H env HOME=/var/lib/forgejo-review-bot agy'
