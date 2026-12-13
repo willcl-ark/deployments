@@ -338,8 +338,15 @@ in
     };
   };
 
-  # The shared Forgejo module still declares the instance when its proxy is disabled.
-  services.anubis.instances.forgejo.enable = false;
+  # Only commit-pinned browsing and compares go through Anubis: scrapers walk
+  # these for every commit and path, while agents read PR and issue pages.
+  # OG passthrough would make Anubis fetch each challenged page from Forgejo.
+  services.anubis.instances.forgejo.settings = {
+    TARGET = forgejoLocalUrl;
+    BIND = config.services.forgejoSite.anubis.bind;
+    BIND_NETWORK = "tcp";
+    OG_PASSTHROUGH = false;
+  };
 
   services.forgejo.settings.migrations.ALLOWED_DOMAINS =
     lib.mkForce "github.com,*.github.com,git.fish.foo,github-production-user-asset-*.s3.amazonaws.com,cygwin.com,sourceware.org,gitlab.com,*.gitlab.com";
@@ -361,6 +368,13 @@ in
   services.caddy.virtualHosts."git.fish.foo".extraConfig = ''
     @sourceArchives path_regexp ^/([^/]+/[^/]+/archive|api/v1/repos/[^/]+/[^/]+/(archive|tarball|zipball|bundle))(/|$)
     respond @sourceArchives 404
+
+    @expensive path_regexp ^/[^/]+/[^/]+/((src|commits|blame|raw|find|tree-list)/commit|compare)(/|$)
+    reverse_proxy @expensive ${config.services.forgejoSite.anubis.bind} {
+      header_up X-Forwarded-For {client_ip}
+      header_up X-Real-IP {client_ip}
+      header_up X-Http-Version {http.request.proto}
+    }
   '';
 
   services.forgejo.dump.age = "3d";
