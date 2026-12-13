@@ -17,8 +17,10 @@ followed by their original absolute paths. Live database files and their
 WAL/SHM/journal files are excluded. Snapshots are consistent per database, not
 one atomic snapshot across all databases and reports.
 
-The post-mortem cases, lessons and usage databases join the snapshot after their
-first run creates them.
+The post-mortem cases, lessons and usage databases, as well as the formal
+verification queue (`formal/queue.sqlite3`), join the snapshot after their first
+run creates them. Reconstructable formal caches, build slots, run workdirs,
+attempt manifests and the formal-methods mirror are excluded from backup.
 
 The database snapshot list includes `feedback.sqlite3`, containing finding
 votes, private explanations and triage status. It has the same encrypted R2

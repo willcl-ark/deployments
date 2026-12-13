@@ -24,11 +24,15 @@ let
     "ppq-spend.sqlite3"
     "followup/spend.sqlite3"
   ];
-  # The weekly post-mortem creates these on its first run.
-  databasesAfterFirstRun = map (name: "${stateDir}/post-mortem/${name}") [
-    "post_mortem.sqlite3"
-    "usage.sqlite3"
-  ];
+  # Optional pipelines create these databases on their first run.
+  databasesAfterFirstRun =
+    map (name: "${stateDir}/post-mortem/${name}") [
+      "post_mortem.sqlite3"
+      "usage.sqlite3"
+    ]
+    ++ [
+      "${stateDir}/formal/queue.sqlite3"
+    ];
 in
 {
   # Provision a private bucket and these secrets before importing this module.
@@ -48,6 +52,12 @@ in
       "${stateDir}/ccache"
       "${stateDir}/stats"
       "${stateDir}/attempts"
+      "${stateDir}/formal/attempts"
+      "${stateDir}/formal/runs"
+      "${stateDir}/formal/ccache"
+      "${stateDir}/formal/slot-*"
+      "${stateDir}/formal/lean-cache"
+      "${stateDir}/formal/formal-methods.git"
       "${stateDir}/status-html-refresh-*"
       "${stateDir}/**/*.sqlite3.*"
     ]
