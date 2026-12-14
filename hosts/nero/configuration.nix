@@ -23,6 +23,7 @@ in
     ./arti.nix
     ./dnsseedrs-wireguard.nix
     ./monitoring.nix
+    ./ralph-audit.nix
     ./ralph-backup.nix
     ./ralph-caddy.nix
     ./ralph-proxy.nix

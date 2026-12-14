@@ -28,6 +28,14 @@ logs-ralph-debug:
 logs-formal:
     ssh -p {{ ssh_port }} {{ target }} 'journalctl -f -u ralph-formal -u "ralph-formal-job@*" -n 40'
 
+# Show recent Ralph daily audit logs.
+logs-audit:
+    ssh -p {{ ssh_port }} {{ target }} 'journalctl -u ralph-daily-audit.service -n 50 --no-pager'
+
+# Trigger the Ralph daily audit now and show its logs.
+audit-ralph:
+    ssh -p {{ ssh_port }} {{ target }} 'systemctl start --wait ralph-daily-audit.service; journalctl -u ralph-daily-audit.service -n 30 --no-pager'
+
 # Sign into Google Antigravity (`agy`) as the ralph service user.
 sign-in-agy:
     ssh -t -p {{ ssh_port }} {{ target }} 'sudo -u ralph -H env HOME=/var/lib/forgejo-review-bot agy'
