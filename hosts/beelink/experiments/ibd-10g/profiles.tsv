@@ -1,0 +1,3 @@
+profile	host	link_mbps	dbcache	par	connectwindow	stop_height
+Ubuntu-resolute-latest-amd64-base-10000m	Ubuntu-resolute-latest-amd64-base	10000	35000	96	64	850000
+runner-1g	runner-root	1000	35000	16	64	850000
