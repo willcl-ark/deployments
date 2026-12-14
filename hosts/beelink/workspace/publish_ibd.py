@@ -89,14 +89,24 @@ def assign_colors(rows):
     return colors
 
 
-def plot_total_time(charts: Path, rows, colors):
+def run_stop_height(row, stats_map) -> int:
+    st = stats_map.get(row.get("run_id")) if stats_map else None
+    if st and st.get("stop_height"):
+        return _i(st.get("stop_height"))
+    return _i(row.get("height"))
+
+
+def plot_total_time(charts: Path, rows, stats_map, colors):
     if not rows:
         return
-    master_ibd = next((_f(r["ibd_s"]) for r in rows if series_name(r).startswith("master")), None)
+    master_row = next((r for r in rows if series_name(r).startswith("master")), None)
+    master_ibd = _f(master_row["ibd_s"]) if master_row else None
+    master_stop_h = run_stop_height(master_row, stats_map) if master_row else 0
 
     fig, ax = plt.subplots(figsize=(12, max(3.2, 0.9 * len(rows) + 1.8)))
     y = np.arange(len(rows))
     labels = []
+    stop_heights = []
     header_m, sync_m, flush_m, shut_m = [], [], [], []
     for r in rows:
         h_s = _f(r.get("header_s"), 0.0)
@@ -108,7 +118,11 @@ def plot_total_time(charts: Path, rows, colors):
         sync_m.append(net_sync_s / 60.0)
         flush_m.append(fl_s / 60.0)
         shut_m.append(sh_s / 60.0)
-        labels.append(f"{series_name(r)}\n[{r.get('profile', '')}]")
+        stop_h = run_stop_height(r, stats_map)
+        stop_heights.append(stop_h)
+        prof = r.get("profile", "")
+        meta = f"{prof} · 0 -> {stop_h:,}" if stop_h > 0 else prof
+        labels.append(f"{series_name(r)}\n[{meta}]")
 
     header_m = np.array(header_m)
     sync_m = np.array(sync_m)
@@ -125,10 +139,14 @@ def plot_total_time(charts: Path, rows, colors):
         ibd_s = _f(r.get("ibd_s"), 0.0)
         wall_s = _f(r.get("wall_s"), ibd_s)
         total_m = (header_m[i] + sync_m[i] + flush_m[i] + shut_m[i])
-        speedup = ""
+        stop_h = stop_heights[i]
+        suffix = ""
         if master_ibd and not series_name(r).startswith("master") and ibd_s > 0:
-            speedup = f" ({master_ibd / ibd_s:.2f}x)"
-        txt = f"IBD {fmt_duration(ibd_s)} / wall {fmt_duration(wall_s)}{speedup}"
+            if not master_stop_h or stop_h == master_stop_h:
+                suffix = f" ({master_ibd / ibd_s:.2f}x)"
+            elif stop_h > 0:
+                suffix = f" (to {stop_h:,})"
+        txt = f"IBD {fmt_duration(ibd_s)} / wall {fmt_duration(wall_s)}{suffix}"
         ax.text(total_m + max_m * 0.012, i, txt, va="center", fontsize=9)
 
     ax.set_yticks(y)
@@ -136,7 +154,12 @@ def plot_total_time(charts: Path, rows, colors):
     ax.invert_yaxis()
     ax.set_xlabel("Elapsed time (minutes)")
     ax.set_xlim(0, max_m * 1.42)
-    ax.set_title("Live P2P IBD Time Breakdown (0 -> 850,000)", pad=28)
+    unique_stops = {h for h in stop_heights if h > 0}
+    if len(unique_stops) == 1:
+        title = f"Live P2P IBD Time Breakdown (0 -> {next(iter(unique_stops)):,})"
+    else:
+        title = "Live P2P IBD Time Breakdown (by stop height)"
+    ax.set_title(title, pad=28)
     ax.grid(axis="x", linestyle="--", alpha=0.35)
     ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=4, frameon=False, fontsize=8.5)
     fig.tight_layout()
@@ -732,7 +755,7 @@ def publish(base: Path, output: Path | None = None):
         charts = Path(temp)
         if rows:
             colors = assign_colors(rows)
-            plot_total_time(charts, rows, colors)
+            plot_total_time(charts, rows, stats_map, colors)
             plot_progress_curves(charts, rows, stats_map, colors)
             plot_network_throughput(charts, rows, stats_map, colors)
             plot_peer_ramp_and_share(charts, rows, stats_map, colors)
