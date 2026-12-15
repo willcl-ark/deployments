@@ -109,15 +109,19 @@ let
   auditScript = pkgs.writeShellApplication {
     name = "ralph-daily-audit";
     runtimeInputs = [
+      pkgs.bash
       pkgs.coreutils
       pkgs.curl
+      pkgs.diffutils
       pkgs.findutils
+      pkgs.gawk
       pkgs.gnugrep
       pkgs.gnused
       pkgs.jq
       pkgs.ripgrep
       pkgs.sqlite
       pkgs.systemd
+      pkgs.util-linux
       ralph.agyPackage
     ];
     text = ''
