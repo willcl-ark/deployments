@@ -73,7 +73,7 @@ in
       "${directory}/**/*.sqlite3-journal"
     ]) sourceDirs;
     timerConfig = {
-      OnCalendar = "hourly";
+      OnCalendar = "*-*-* 00/6:00:00 UTC";
       Persistent = true;
       RandomizedDelaySec = "5m";
     };
