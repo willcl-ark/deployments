@@ -8,8 +8,8 @@ let
   ralph = config.services.ralph;
   auditDir = "${ralph.stateDir}/daily-audit";
   model = "gemini-4-neon-high";
-  effort = "high";
-  timeoutSeconds = 1200;
+  effort = "medium";
+  timeoutSeconds = 600;
   mention = "@willcl_ark";
 
   agySettingsFile = (pkgs.formats.json { }).generate "ralph-daily-audit-agy-settings.json" {
@@ -56,33 +56,29 @@ let
 
     Scope: the last 24 hours (with brief trend checks where useful).
 
-    What to inspect:
-    1. Systemd service health and logs (last 24h via `journalctl --since "24 hours ago"`
-       and `systemctl list-units --failed`):
-       - `ralph.service` and `ralph-job@*.service`
-       - `ralph-telegram.service`
-       - `ralph-stats.service`
-       - `ralph-followup.service`
-       - `ralph-post-mortem.service`
-       - `ralph-formal.service` and `ralph-formal-job@*.service`
-       - `cli-proxy-api.service`
-       - `restic-backups-ralph.service`
-       Look for errors, tracebacks, OOM kills, timeouts, repeated retries,
-       auth/OAuth/quota issues, webhook failures, backup failures, or abnormal
-       restart loops.
+    What to inspect (stay lightweight: target ~10-15 quick commands and <2 min):
+    1. Systemd service health and logs (last 24h):
+       - Run `systemctl list-units --failed` and `journalctl --since "24 hours ago" -p warning..emerg`
+         across `ralph.service`, `ralph-job@*.service`, `ralph-telegram.service`,
+         `ralph-stats.service`, `ralph-followup.service`, `ralph-post-mortem.service`,
+         `ralph-formal.service`, `ralph-formal-job@*.service`,
+         `ralph-formal-baseline.service`, `cli-proxy-api.service`, and
+         `restic-backups-ralph.service`.
+       - Only pull lower-priority info logs for a specific unit if warnings/errors
+         or failures appear.
     2. State databases (read-only via `sqlite3 -readonly` under `${ralph.stateDir}`):
-       - `jobs.sqlite3`: failed, stuck, or repeatedly retried jobs, queue backlog,
-         or unusual review durations.
-       - `usage.sqlite3`, `followup/usage.sqlite3`, `formal/usage.sqlite3`:
-         unusual error rates, cost/token spikes, or quota pressure.
-       - `formal/queue.sqlite3`: stuck or failing formal verification jobs.
-       - Disk usage (`df -h`, `du -sh` on `${ralph.stateDir}` and `${ralph.reportDir}`)
-         for concerning growth or looming space pressure.
-    3. Daily reviews and traces (under `${ralph.reportDir}`):
-       - Inspect reviews completed in the last 24h (and sample a few traces/reports)
-         for lost stages, refusals, broken formatting/links, systematic false
-         positives or regressions, unusually slow or expensive stages, or concrete
-         optimization opportunities.
+       - `jobs.sqlite3` is multi-GB because of stored JSON blobs. NEVER run
+         `SELECT *` or scan `review_result` blobs; query only small metadata
+         columns on recent rows (e.g. `ORDER BY id DESC LIMIT 50` or last 24h)
+         to check for failed, stuck, or repeatedly retried jobs.
+       - Check recent 24h counts/errors in `usage.sqlite3`, `followup/usage.sqlite3`,
+         `formal/usage.sqlite3`, and `formal/queue.sqlite3`.
+       - Check disk space with `df -h` and `ls -lh` on the top-level SQLite files
+         (avoid deep recursive `du` walks).
+    3. Recent reviews and traces (under `${ralph.reportDir}`):
+       - Sample only the 3-5 most recent review JSONs/reports (`ls -t | head -n 5`)
+         from the last 24h to spot lost stages, refusals, or obvious regressions.
+       - Do NOT scan historical archives or full directories.
 
     Decision rules:
     - Default to `needs_attention: false` when the deployment is healthy and
@@ -270,9 +266,13 @@ in
             LockPersonality = true;
             MemoryDenyWriteExecute = true;
             RestrictRealtime = true;
+            CPUQuota = "200%";
+            MemoryHigh = "2G";
+            MemoryMax = "4G";
+            MemorySwapMax = "0";
             Nice = 10;
             IOSchedulingClass = "idle";
-            TimeoutStartSec = "25m";
+            TimeoutStartSec = "15m";
           };
         };
 
