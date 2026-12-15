@@ -7,7 +7,7 @@
 let
   ralph = config.services.ralph;
   auditDir = "${ralph.stateDir}/daily-audit";
-  model = "gemini-4-neon-high";
+  model = "gemini-4-neon-medium";
   effort = "medium";
   timeoutSeconds = 600;
   mention = "@willcl_ark";
