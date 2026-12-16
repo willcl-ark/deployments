@@ -359,6 +359,17 @@ in
 
   services.forgejo.settings.repository.DISABLE_DOWNLOAD_SOURCE_ARCHIVES = true;
 
+  # Add caddy-ratelimit on top of the Cloudflare DNS plugin for Forgejo rate limits.
+  services.caddy.package = lib.mkForce (
+    pkgs.caddy.withPlugins {
+      plugins = [
+        "github.com/caddy-dns/cloudflare@v0.2.3"
+        "github.com/mholt/caddy-ratelimit@v0.1.1-0.20260612195517-5625512f24f6"
+      ];
+      hash = "sha256-jvZPEBKBObdtKL/nCgFcdyI/FUU9S+am9drw376tmYM=";
+    }
+  );
+
   # Forgejo's archive setting does not cover the API download routes.
   services.caddy.virtualHosts."git.fish.foo".extraConfig = ''
     @sourceArchives path_regexp ^/([^/]+/[^/]+/archive|api/v1/repos/[^/]+/[^/]+/(archive|tarball|zipball|bundle))(/|$)
@@ -368,6 +379,93 @@ in
     # tags, each of which occupies Forgejo for minutes. Ralph reads over loopback.
     @blameCompare path_regexp ^/[^/]+/[^/]+/(blame|compare)(/|$)
     respond @blameCompare 404
+
+    # Rate-limit anonymous traffic (per-IP + global backstop) while leaving
+    # static assets, Anubis challenge endpoints, and signed-in sessions alone.
+    # Global caps on Anubis-fronted routes only count post-challenge sessions
+    # so unchallenged botnets hit Anubis without consuming the global budget.
+    @anon {
+      not path /assets/* /.within.website/* /api/healthz
+      not header_regexp Cookie (^|;\s*)i_like_gitea=
+    }
+    rate_limit @anon {
+      jitter 0.1
+
+      zone pr_ip_short {
+        match {
+          path_regexp ^/[^/]+/[^/]+/pulls/[0-9]+/?$
+        }
+        key {client_ip}
+        ipv6_prefix 64
+        events 10
+        window 1m
+      }
+
+      zone pr_ip_long {
+        match {
+          path_regexp ^/[^/]+/[^/]+/pulls/[0-9]+/?$
+        }
+        key {client_ip}
+        ipv6_prefix 64
+        events 30
+        window 10m
+      }
+
+      zone pr_global {
+        match {
+          path_regexp ^/[^/]+/[^/]+/pulls/[0-9]+/?$
+        }
+        key static
+        events 60
+        window 1m
+      }
+
+      zone commit_ip_short {
+        match {
+          path_regexp ^/[^/]+/[^/]+/(src|commits|raw|find|tree-list)/commit(/|$)
+        }
+        key {client_ip}
+        ipv6_prefix 64
+        events 10
+        window 1m
+      }
+
+      zone commit_ip_long {
+        match {
+          path_regexp ^/[^/]+/[^/]+/(src|commits|raw|find|tree-list)/commit(/|$)
+        }
+        key {client_ip}
+        ipv6_prefix 64
+        events 25
+        window 10m
+      }
+
+      zone commit_global {
+        match {
+          path_regexp ^/[^/]+/[^/]+/(src|commits|raw|find|tree-list)/commit(/|$)
+          header_regexp Cookie (^|;\s*)techaro\.lol-anubis(-[0-9a-f]{8})?=
+        }
+        key static
+        events 60
+        window 1m
+      }
+
+      zone general_ip {
+        key {client_ip}
+        ipv6_prefix 64
+        events 30
+        window 1m
+      }
+
+      zone general_global {
+        match {
+          header_regexp Cookie (^|;\s*)techaro\.lol-anubis(-[0-9a-f]{8})?=
+        }
+        key static
+        events 180
+        window 1m
+      }
+    }
 
     # Anubis fronts the whole site by default; bypass it only for individual PR
     # pages (so agents and direct links work) and static assets they load.
@@ -386,6 +484,8 @@ in
   };
   systemd.services.forgejo-dump.serviceConfig.ExecStart =
     lib.mkForce "${lib.getExe config.services.forgejo.package} dump --type ${config.services.forgejo.dump.type} --skip-repo-archives";
+
+  systemd.services.forgejo.serviceConfig.CPUQuota = "200%";
 
   systemd.services.forgejo.preStart = lib.mkAfter ''
     install -D -m 0644 ${./forgejo-custom/footer.tmpl} \
