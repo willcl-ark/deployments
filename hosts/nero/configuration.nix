@@ -325,7 +325,8 @@ in
   services.forgejoSite = {
     enable = true;
     domain = "git.fish.foo";
-    anubis.enable = false;
+    # OG passthrough would make Anubis fetch each challenged page from Forgejo.
+    anubis.ogPassthrough = false;
 
     admin = {
       user = "willcl-ark";
@@ -340,17 +341,6 @@ in
       smtpPort = 587;
       user = "will@256k1.dev";
     };
-  };
-
-  # Only commit-pinned browsing goes through Anubis: scrapers walk it for every
-  # commit and path, while agents read PR and issue pages.
-  # Anubis serves its challenge assets and pass endpoint under /.within.website.
-  # OG passthrough would make Anubis fetch each challenged page from Forgejo.
-  services.anubis.instances.forgejo.settings = {
-    TARGET = forgejoLocalUrl;
-    BIND = config.services.forgejoSite.anubis.bind;
-    BIND_NETWORK = "tcp";
-    OG_PASSTHROUGH = false;
   };
 
   services.forgejo.settings.migrations.ALLOWED_DOMAINS =
@@ -379,8 +369,10 @@ in
     @blameCompare path_regexp ^/[^/]+/[^/]+/(blame|compare)(/|$)
     respond @blameCompare 404
 
-    @expensive path_regexp ^(/\.within\.website/|/[^/]+/[^/]+/(src|commits|raw|find|tree-list)/commit(/|$))
-    reverse_proxy @expensive ${config.services.forgejoSite.anubis.bind} {
+    # Anubis fronts the whole site by default; bypass it only for individual PR
+    # pages (so agents and direct links work) and static assets they load.
+    @direct path_regexp ^/([^/]+/[^/]+/pulls/[0-9]+/?|assets/.*)$
+    reverse_proxy @direct ${forgejoLocalUrl} {
       header_up X-Forwarded-For {client_ip}
       header_up X-Real-IP {client_ip}
       header_up X-Http-Version {http.request.proto}
