@@ -479,13 +479,11 @@ in
     }
   '';
 
-  services.forgejo.dump.age = "3d";
+  services.forgejo.dump.enable = lib.mkForce false;
   services.forgejo.settings."cron.archive_cleanup" = {
     SCHEDULE = "@every 1h";
     OLDER_THAN = "1h";
   };
-  systemd.services.forgejo-dump.serviceConfig.ExecStart =
-    lib.mkForce "${lib.getExe config.services.forgejo.package} dump --type ${config.services.forgejo.dump.type} --skip-repo-archives";
 
   systemd.services.forgejo.serviceConfig.CPUQuota = "200%";
 
