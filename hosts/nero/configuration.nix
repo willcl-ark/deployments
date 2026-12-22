@@ -34,6 +34,8 @@ in
   ];
 
   boot.loader.grub = {
+    # Nero boots via UEFI; avoid BIOS GRUB installs against non-deterministic /dev/nvme* names.
+    devices = lib.mkForce [ "nodev" ];
     efiSupport = true;
     efiInstallAsRemovable = true;
   };
