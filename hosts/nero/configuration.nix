@@ -366,7 +366,7 @@ in
         "github.com/caddy-dns/cloudflare@v0.2.3"
         "github.com/mholt/caddy-ratelimit@v0.1.1-0.20260612195517-5625512f24f6"
       ];
-      hash = "sha256-jvZPEBKBObdtKL/nCgFcdyI/FUU9S+am9drw376tmYM=";
+      hash = "sha256-l25w0l5jNoGbDivdUodx8dCBiUYVCl84FZa0dCh7/og=";
     }
   );
 
