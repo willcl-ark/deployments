@@ -153,7 +153,7 @@ switch-remote-nero:
     just deployment-status
     source=$(just nero-switch-source)
     just nero-wait-for-activation
-    rsync -az --delete --mkpath --exclude='.git' --filter=':- .gitignore' -e 'ssh -p 2222' "$source/" root@nero:/var/lib/nixos-deployments/
+    rsync -az --checksum --delete --mkpath --exclude='.git' --filter=':- .gitignore' -e 'ssh -p 2222' "$source/" root@nero:/var/lib/nixos-deployments/
     ssh -p 2222 root@nero 'nixos-rebuild switch --flake path:/var/lib/nixos-deployments#nero --no-update-lock-file'
     just deployment-status
 
