@@ -34,6 +34,48 @@ switch host:
 [private]
 switch-all: switch-nero switch-beelink switch-fish-foo switch-kestrel switch-guix-publish-2
 
+# Show branches and worktrees that still need attention in both repositories.
+deployment-status:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for repo in . "$HOME/src/nix"; do
+        git -C "$repo" worktree list
+        git -C "$repo" branch -v --no-merged master
+    done
+
+# Return only the store path on stdout so both Nero recipes use the verified commit.
+[private]
+nero-switch-source:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ $(git branch --show-current) != master ]]; then
+        echo 'Switch Nero from the deployments master branch.' >&2
+        exit 1
+    fi
+    rev=$(git rev-parse HEAD)
+    changes=$(git status --porcelain --untracked-files=normal)
+    if [[ -n "$changes" ]]; then
+        echo 'Commit or set aside local changes before switching Nero.' >&2
+        echo "$changes" >&2
+        exit 1
+    fi
+    git fetch --quiet origin refs/heads/master:refs/remotes/origin/master
+    if [[ "$rev" != "$(git rev-parse origin/master)" ]]; then
+        echo 'Deployments master must match origin/master before switching Nero.' >&2
+        exit 1
+    fi
+    source=$(nix flake prefetch --json "git+file://$PWD?rev=$rev" | jq -er '.storePath')
+    pin=$(jq -er '.nodes as $nodes | $nodes[$nodes[.root].inputs["nero-will-nix"]].locked
+        | select(.type == "github" and .owner == "willcl-ark" and .repo == "nix")
+        | .rev | select(test("^[0-9a-f]{40}$"))' "$source/flake.lock")
+    git -C "$HOME/src/nix" fetch --quiet origin refs/heads/master:refs/remotes/origin/master
+    if ! git -C "$HOME/src/nix" merge-base --is-ancestor "$pin" origin/master; then
+        echo "Nero's Nix pin $pin must be on nix origin/master." >&2
+        exit 1
+    fi
+    echo "Switching Nero with deployments $rev and nix $pin" >&2
+    echo "$source"
+
 # Update Nero.
 [private]
 switch-nero:
@@ -43,8 +85,11 @@ switch-nero:
     exec 9>"${XDG_CACHE_HOME:-$HOME/.cache}/deployments/nero.lock"
     echo 'Waiting for the Nero deployment lock...'
     flock 9
+    just deployment-status
+    source=$(just nero-switch-source)
     just nero-wait-for-activation
-    NIX_SSHOPTS='-p 2222' nixos-rebuild switch --flake .#nero --build-host root@nero --target-host root@nero --no-reexec --no-update-lock-file
+    NIX_SSHOPTS='-p 2222' nixos-rebuild switch --flake "path:$source#nero" --build-host root@nero --target-host root@nero --no-reexec --no-update-lock-file
+    just deployment-status
 
 # An activation can outlive its SSH connection or predate the local lock.
 [private]
@@ -105,9 +150,12 @@ switch-remote-nero:
     exec 9>"${XDG_CACHE_HOME:-$HOME/.cache}/deployments/nero.lock"
     echo 'Waiting for the Nero deployment lock...'
     flock 9
+    just deployment-status
+    source=$(just nero-switch-source)
     just nero-wait-for-activation
-    rsync -az --delete --mkpath --exclude='.git' --filter=':- .gitignore' -e 'ssh -p 2222' ./ root@nero:/var/lib/nixos-deployments/
+    rsync -az --delete --mkpath --exclude='.git' --filter=':- .gitignore' -e 'ssh -p 2222' "$source/" root@nero:/var/lib/nixos-deployments/
     ssh -p 2222 root@nero 'nixos-rebuild switch --flake path:/var/lib/nixos-deployments#nero --no-update-lock-file'
+    just deployment-status
 
 # Sync and switch Beelink remotely.
 [private]

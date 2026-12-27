@@ -16,6 +16,10 @@ host. Do not run either against live machines unless the user requests it.
 
 ## Workflow
 
+At the start of a deployment task, run `just deployment-status` from this
+repository. Identify existing worktrees and unmerged commits in both
+repositories before creating branches. Keep unrelated work separate.
+
 Changes here and in `~/src/nix` follow this order:
 
 1. Work on a branch in a worktree under `../worktrees/`, never under `/tmp`.
@@ -24,8 +28,12 @@ Changes here and in `~/src/nix` follow this order:
 3. Push `master` to GitHub.
 4. For changes in `~/src/nix`, update the pin here, commit it to `master` and push.
 5. Run `switch` from `master` and verify the host.
-6. Remove the worktree with `git worktree remove` and the branch with
-   `git branch -d`. Do not force either; a refusal means work has not landed.
+6. For each branch landed for this task, remove its worktree with
+   `git worktree remove` and its branch with
+   `git branch -d`. Do not force either. Investigate any refusal.
+   Run `just deployment-status` again and verify the task branches and
+   worktrees are gone. Report remaining worktrees and unmerged commits
+   with `git log --oneline master..BRANCH`. Leave unrelated work intact.
 
 Steps 2 to 5 need the user's request. A request to deploy covers all of them,
 and step 6 follows without asking. Changes with nothing to deploy skip step 5.

@@ -24,10 +24,24 @@ SSH aliases and identities come from your SSH configuration, with Nero's port
 2222 and the ARM identity path set in their just recipes. Kestrel uses the
 `kestrel` SSH alias and its configured identity, with `satoshi` for updates.
 
-`switch-remote HOST` rsyncs the working tree into `/var/lib/nixos-deployments`
+Before either Nero switch, run `just deployment-status` to inspect worktrees
+and unmerged branches here and in `~/src/nix`. The recipes show that status
+before and after activation. They require a clean deployments `master` matching
+the freshly fetched `origin/master`. They also fetch `origin/master` in
+`~/src/nix` and check that its history contains the locked `nero-will-nix`
+revision. An older landed pin is fine. Both repositories need Git remote access.
+
+Both Nero commands use a Nix store snapshot of the verified Git commit.
+`just switch nero` evaluates that snapshot locally. `just switch-remote nero`
+syncs it to Nero for evaluation. Use `just build nero` for work in progress.
+After verification, remove the task's merged worktrees and branches and run
+`just deployment-status` again. Other worktrees are left alone.
+
+`switch-remote HOST` rsyncs the source into `/var/lib/nixos-deployments`
 and runs `nixos-rebuild` there over SSH. Evaluation, dependency downloads,
 compilation and activation all happen on the server, reducing laptop traffic.
-The sync includes uncommitted edits, excludes `.git` and gitignored files, and
+For other hosts the source is the working tree, including uncommitted edits.
+The sync excludes `.git` and gitignored files, and
 deletes stale files from that dedicated directory. It leaves `/etc/nixos` alone.
 CDash uses sudo for both the sync and rebuild. No lock pins are updated.
 

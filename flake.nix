@@ -122,6 +122,8 @@
       devShells = builtins.mapAttrs (_: pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [
+            git
+            jq
             just
             rsync
             util-linux # flock serializes Nero deployments from this workstation.
