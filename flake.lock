@@ -402,11 +402,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798385183,
-        "narHash": "sha256-ji6/ihbKeNK+FEjM63kcAVhDALQCfmt80V1p32UBqVE=",
+        "lastModified": 1798386349,
+        "narHash": "sha256-eSsiPF3FY7TzU9MV1MXVNSLJlgBu28L9ZbC7GQDaR/w=",
         "owner": "willcl-ark",
         "repo": "nix",
-        "rev": "59d099a5a1dc17de4bdf53bb708ccaa36b8964ff",
+        "rev": "db733f515e9564bc76dc477cd067ef4e61b1bebe",
         "type": "github"
       },
       "original": {
