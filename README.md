@@ -103,6 +103,10 @@ inputs under `/mnt/data`. The local operator guide covers building with
 bix, preparing inputs, collecting measurements and publishing results.
 See [the benchmark guide](hosts/beelink/AGENTS.md).
 
+Nero runs the Ralph PR review service alongside Forgejo, Guix substitutes,
+Niks3, and DNS seeds. See [Nero's operator guide](hosts/nero/AGENTS.md) for
+Ralph's provider subscription tiers and model-balance conventions.
+
 Fish.foo is self-contained in this repository. Its rendezvous server, availability watchdog, Telegram command
 handler and application tests live in `hosts/fish-foo/app/`; the Nix modules
 reference those files directly. Edit and deploy fish.foo here with
