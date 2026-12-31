@@ -18,8 +18,8 @@ utilization (`max(5-hour, weekly)`):
 | Provider | Subscription | Backend | Base weight & role |
 | --- | --- | --- | --- |
 | **OpenAI (Codex)** | **Pro ($200/mo)** | CLIProxyAPI (`127.0.0.1:8317`) | Weight `50`; eligible across all 5 tiers (`gpt-6.1-sol`, `gpt-6.2-sol`, `gpt-6.3-astra`), carries HTTP-only stages (`router`, `historical_context`, `tests`, `commit_flow`, `judge`) and shares discovery/verification load |
-| **Gemini (Google)** | **$200/mo** | Antigravity CLI (`agy`) | Weight `40`; eligible across all 5 tiers (`gemini-helium-high`, `gemini-4-neon-*`), shares `agy`-compatible discovery/concept/no-tool stages, guarantees cross-family pairs (`adversarial_agy`, `design_agy`, `alternatives_agy`, `archaeologist`), `formal` pass 1, refusal rephrasing, and `ralph-daily-audit` |
-| **Claude (Anthropic)** | **Minimal Opus footprint** | CLIProxyAPI (`127.0.0.1:8317`) | Weight `10`; `high`+ tiers only (`claude-opus-5-6`), pinned on `verifier` (+ `concept_verifier`/`backport_assessment`), `adversarial_claude`, and `formal` pass 2; secondary weight/failover on `challenger`, `reconciliation`, `write_verifier` |
+| **Gemini (Google)** | **$200/mo** | Antigravity CLI (`agy`) | Weight `40`; eligible across all 5 tiers (`gemini-helium-high`, `gemini-4-neon-*`), shares `agy`-compatible discovery/concept/no-tool stages and multi-pass roles (`adversarial` `passes=3`, `design` `passes=2`, `alternatives` `passes=2`), `archaeologist`, `formal` pass 1, refusal rephrasing, and `ralph-daily-audit` |
+| **Claude (Anthropic)** | **Minimal Opus footprint** | CLIProxyAPI (`127.0.0.1:8317`) | Weight `10`; `high`+ tiers only (`claude-opus-5-6`), pinned on `verifier` (+ `concept_verifier`/`backport_assessment`) and `formal` pass 2; guaranteed 1 of 3 `adversarial` passes; secondary weight/failover on `challenger`, `reconciliation`, `write_verifier` |
 
 Guidelines when adjusting Ralph models (in `~/src/nix/pkgs/ralph/agents/tiers.toml`,
 `~/src/nix/pkgs/ralph/agents/*/config.toml`, or `hosts/nero/ralph-audit.nix`):
