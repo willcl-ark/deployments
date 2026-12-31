@@ -50,7 +50,10 @@ in
     exclude = [
       "${stateDir}/**/checkout"
       "${stateDir}/**/checkout.*"
+      "${stateDir}/.cache"
+      "${stateDir}/.gemini"
       "${stateDir}/ccache"
+      "${stateDir}/daily-audit"
       "${stateDir}/stats"
       "${stateDir}/attempts"
       "${stateDir}/formal/attempts"
